@@ -22,7 +22,7 @@ const baseQueryWithReauth = async (args, apiCtx, extraOptions) => {
 export const api = createApi({
   reducerPath: 'api',
   baseQuery: baseQueryWithReauth,
-  tagTypes: ['Request', 'Task', 'WorkLog', 'Catalog', 'Team', 'User', 'Summary'],
+  tagTypes: ['Request', 'Task', 'WorkLog', 'Catalog', 'Team', 'User', 'Summary', 'Position', 'UserSkill', 'OrgUnit'],
   endpoints: (builder) => ({
     login: builder.mutation({
       query: (body) => ({ url: '/auth/login', method: 'POST', body }),
@@ -142,13 +142,110 @@ export const api = createApi({
       query: (params) => ({ url: '/teams', params }),
       providesTags: ['Team'],
     }),
-    getUnits: builder.query({
-      query: () => '/organizational-units',
+    getTeam: builder.query({
+      query: (id) => `/teams/${id}`,
       providesTags: ['Team'],
+    }),
+    createTeam: builder.mutation({
+      query: (body) => ({ url: '/teams', method: 'POST', body }),
+      invalidatesTags: ['Team'],
+    }),
+    updateTeam: builder.mutation({
+      query: ({ id, ...body }) => ({ url: `/teams/${id}`, method: 'PUT', body }),
+      invalidatesTags: ['Team'],
+    }),
+    addTeamMember: builder.mutation({
+      query: ({ id, ...body }) => ({ url: `/teams/${id}/members`, method: 'POST', body }),
+      invalidatesTags: ['Team'],
+    }),
+    removeTeamMember: builder.mutation({
+      query: ({ id, memberId }) => ({ url: `/teams/${id}/members/${memberId}`, method: 'DELETE' }),
+      invalidatesTags: ['Team'],
+    }),
+    getUnits: builder.query({
+      query: (includeInactive) => ({ url: '/organizational-units', params: { includeInactive } }),
+      providesTags: ['OrgUnit'],
+    }),
+    createOrgUnit: builder.mutation({
+      query: (body) => ({ url: '/organizational-units', method: 'POST', body }),
+      invalidatesTags: ['OrgUnit'],
+    }),
+    updateOrgUnit: builder.mutation({
+      query: ({ id, ...body }) => ({ url: `/organizational-units/${id}`, method: 'PUT', body }),
+      invalidatesTags: ['OrgUnit'],
     }),
     getUsers: builder.query({
       query: (params) => ({ url: '/users', params }),
       providesTags: ['User'],
+    }),
+    getUser: builder.query({
+      query: (id) => `/users/${id}`,
+      providesTags: ['User'],
+    }),
+    createUser: builder.mutation({
+      query: (body) => ({ url: '/users', method: 'POST', body }),
+      invalidatesTags: ['User'],
+    }),
+    updateUser: builder.mutation({
+      query: ({ id, ...body }) => ({ url: `/users/${id}`, method: 'PUT', body }),
+      invalidatesTags: ['User'],
+    }),
+    resetUserPassword: builder.mutation({
+      query: ({ id, ...body }) => ({ url: `/users/${id}/reset-password`, method: 'POST', body }),
+      invalidatesTags: ['User'],
+    }),
+
+    // ---- Positions ----
+    getPositions: builder.query({
+      query: (includeInactive) => ({ url: '/positions', params: { includeInactive } }),
+      providesTags: ['Position'],
+    }),
+    createPosition: builder.mutation({
+      query: (body) => ({ url: '/positions', method: 'POST', body }),
+      invalidatesTags: ['Position'],
+    }),
+    updatePosition: builder.mutation({
+      query: ({ id, ...body }) => ({ url: `/positions/${id}`, method: 'PUT', body }),
+      invalidatesTags: ['Position'],
+    }),
+
+    // ---- Skills ----
+    getSkills: builder.query({
+      query: (includeInactive) => ({ url: '/skills', params: { includeInactive } }),
+      providesTags: ['Catalog'],
+    }),
+    createSkill: builder.mutation({
+      query: (body) => ({ url: '/skills', method: 'POST', body }),
+      invalidatesTags: ['Catalog'],
+    }),
+    updateSkill: builder.mutation({
+      query: ({ id, ...body }) => ({ url: `/skills/${id}`, method: 'PUT', body }),
+      invalidatesTags: ['Catalog'],
+    }),
+
+    // ---- User Skills ----
+    getUserSkills: builder.query({
+      query: (userId) => `/users/${userId}/skills`,
+      providesTags: ['UserSkill'],
+    }),
+    assignUserSkill: builder.mutation({
+      query: ({ userId, ...body }) => ({ url: `/users/${userId}/skills`, method: 'POST', body }),
+      invalidatesTags: ['UserSkill'],
+    }),
+    updateUserSkillLevel: builder.mutation({
+      query: ({ userId, skillId, level }) => ({
+        url: `/users/${userId}/skills/${skillId}`,
+        method: 'PUT',
+        body: { level },
+      }),
+      invalidatesTags: ['UserSkill'],
+    }),
+    removeUserSkill: builder.mutation({
+      query: ({ userId, skillId }) => ({
+        url: `/users/${userId}/skills/${skillId}`,
+        method: 'DELETE',
+      }),
+      invalidatesTags: ['UserSkill'],
     }),
   }),
 })
@@ -180,6 +277,27 @@ export const {
   useGetCategoriesQuery,
   useGetTypesQuery,
   useGetTeamsQuery,
+  useGetTeamQuery,
+  useCreateTeamMutation,
+  useUpdateTeamMutation,
+  useAddTeamMemberMutation,
+  useRemoveTeamMemberMutation,
   useGetUnitsQuery,
+  useCreateOrgUnitMutation,
+  useUpdateOrgUnitMutation,
   useGetUsersQuery,
+  useCreateUserMutation,
+  useUpdateUserMutation,
+  useResetUserPasswordMutation,
+  useGetPositionsQuery,
+  useCreatePositionMutation,
+  useUpdatePositionMutation,
+  useGetSkillsQuery,
+  useCreateSkillMutation,
+  useUpdateSkillMutation,
+  useGetUserQuery,
+  useGetUserSkillsQuery,
+  useAssignUserSkillMutation,
+  useUpdateUserSkillLevelMutation,
+  useRemoveUserSkillMutation,
 } = api

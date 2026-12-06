@@ -73,3 +73,22 @@ export function label(map, value) {
 export function tone(map, value) {
   return map[value]?.tone ?? 'muted'
 }
+
+export const AppRoles = {
+  SystemAdministrator: 'SystemAdministrator',
+  ITManager: 'ITManager',
+  ITSupervisor: 'ITSupervisor',
+  ITExpert: 'ITExpert',
+  Requester: 'Requester',
+  DepartmentManager: 'DepartmentManager',
+  Auditor: 'Auditor',
+  All: [
+    'SystemAdministrator',
+    'ITManager',
+    'ITSupervisor',
+    'ITExpert',
+    'Requester',
+    'DepartmentManager',
+    'Auditor',
+  ],
+}

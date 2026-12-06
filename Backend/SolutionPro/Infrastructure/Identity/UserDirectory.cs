@@ -67,6 +67,11 @@ public class UserDirectory : IUserDirectory
                     .Where(o => o.Id == u.OrganizationalUnitId)
                     .Select(o => o.Name)
                     .FirstOrDefault(),
+                u.PositionId,
+                PositionName = _db.Positions
+                    .Where(p => p.Id == u.PositionId)
+                    .Select(p => p.Title)
+                    .FirstOrDefault(),
                 u.IsActive
             })
             .ToListAsync(cancellationToken);
@@ -84,6 +89,8 @@ public class UserDirectory : IUserDirectory
                 Email = user.Email,
                 OrganizationalUnitId = user.OrganizationalUnitId,
                 OrganizationalUnitName = user.UnitName,
+                PositionId = user.PositionId,
+                PositionName = user.PositionName,
                 IsActive = user.IsActive,
                 Roles = roles
             });
@@ -107,6 +114,10 @@ public class UserDirectory : IUserDirectory
             ? await _db.OrganizationalUnits.Where(o => o.Id == user.OrganizationalUnitId).Select(o => o.Name)
                 .FirstOrDefaultAsync(cancellationToken)
             : null;
+        var positionName = user.PositionId.HasValue
+            ? await _db.Positions.Where(p => p.Id == user.PositionId).Select(p => p.Title)
+                .FirstOrDefaultAsync(cancellationToken)
+            : null;
 
         return new UserSummaryDto
         {
@@ -116,6 +127,8 @@ public class UserDirectory : IUserDirectory
             Email = user.Email,
             OrganizationalUnitId = user.OrganizationalUnitId,
             OrganizationalUnitName = unitName,
+            PositionId = user.PositionId,
+            PositionName = positionName,
             IsActive = user.IsActive,
             Roles = await GetRolesForUserAsync(user.Id, cancellationToken)
         };

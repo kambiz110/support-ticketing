@@ -10,6 +10,8 @@ public sealed record UserSummaryDto
     public string? Email { get; init; }
     public Guid? OrganizationalUnitId { get; init; }
     public string? OrganizationalUnitName { get; init; }
+    public Guid? PositionId { get; init; }
+    public string? PositionName { get; init; }
     public bool IsActive { get; init; }
     public IReadOnlyList<string> Roles { get; init; } = Array.Empty<string>();
 }

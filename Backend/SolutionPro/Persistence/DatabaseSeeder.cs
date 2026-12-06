@@ -38,17 +38,79 @@ public static class DatabaseSeeder
         await SeedRolesAsync(roleManager, logger);
 
         var units = await SeedOrganizationalUnitsAsync(db, cancellationToken);
+        await SeedPositionsAsync(db, units, cancellationToken);
         var skills = await SeedSkillsAsync(db, cancellationToken);
         var categories = await SeedCatalogAsync(db, cancellationToken);
         var teams = await SeedTeamsAsync(db, skills, cancellationToken);
 
         var users = await SeedUsersAsync(userManager, logger, adminPassword, units, cancellationToken);
         await SeedTeamMembershipsAsync(db, teams, users, timeProvider, cancellationToken);
+        await SeedUserSkillsAsync(db, users, skills, cancellationToken);
 
         if (seedDemoData)
         {
             await SeedDemoWorkflowAsync(db, timeProvider, units, categories, teams, users, cancellationToken);
         }
+    }
+
+    private static async Task SeedPositionsAsync(
+        AppDbContext db,
+        IReadOnlyDictionary<string, OrganizationalUnit> units,
+        CancellationToken cancellationToken)
+    {
+        var existing = await db.Positions.ToDictionaryAsync(p => p.Title, cancellationToken);
+        if (existing.Count > 0) return;
+
+        var positions = new Position[]
+        {
+            new Position { Title = "کارشناس شبکه و زیرساخت", OrganizationalUnitId = units["IT"].Id, IsActive = true },
+            new Position { Title = "کارشناس سخت‌افزار و تعمیرات", OrganizationalUnitId = units["IT"].Id, IsActive = true },
+            new Position { Title = "کارشناس نرم‌افزار", OrganizationalUnitId = units["IT"].Id, IsActive = true },
+            new Position { Title = "سرپرست گروه", OrganizationalUnitId = units["IT"].Id, IsActive = true },
+            new Position { Title = "مدیر سامانه", OrganizationalUnitId = units["IT"].Id, IsActive = true },
+            new Position { Title = "کارشناس منابع انسانی", OrganizationalUnitId = units["ADMIN"].Id, IsActive = true },
+            new Position { Title = "مدیر مالی", OrganizationalUnitId = units["ADMIN"].Id, IsActive = true }
+        };
+
+        db.Positions.AddRange(positions);
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
+    private static async Task SeedUserSkillsAsync(
+        AppDbContext db,
+        IReadOnlyDictionary<string, ApplicationUser> users,
+        IReadOnlyDictionary<string, Skill> skills,
+        CancellationToken cancellationToken)
+    {
+        if (await db.UserSkills.AnyAsync(cancellationToken)) return;
+
+        var assignments = new (string UserName, string SkillName, int Level)[]
+        {
+            ("expert.network", "شبکه و زیرساخت", 4),
+            ("it.supervisor", "شبکه و زیرساخت", 4),
+            ("expert.hardware", "سخت‌افزار و تعمیرات", 4),
+            ("it.supervisor", "سخت‌افزار و تعمیرات", 3),
+            ("expert.dev", "توسعه نرم‌افزار", 4),
+            ("it.manager", "توسعه نرم‌افزار", 2),
+            ("it.supervisor", "امنیت اطلاعات", 3),
+            ("admin", "امنیت اطلاعات", 2),
+            ("auditor", "امنیت اطلاعات", 2)
+        };
+
+        foreach (var (userName, skillName, level) in assignments)
+        {
+            if (!users.TryGetValue(userName, out var user) ||
+                !skills.TryGetValue(skillName, out var skill)) continue;
+
+            db.UserSkills.Add(new UserSkill
+            {
+                UserId = user.Id,
+                SkillId = skill.Id,
+                Level = level
+            });
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
     }
 
     private static async Task SeedRolesAsync(RoleManager<IdentityRole<Guid>> roleManager, ILogger logger)

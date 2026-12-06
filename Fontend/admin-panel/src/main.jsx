@@ -13,6 +13,12 @@ import TasksPage from './features/tasks/TasksPage'
 import TaskDetailPage from './features/tasks/TaskDetailPage'
 import WorkLogsPage from './features/worklogs/WorkLogsPage'
 import ReportsPage from './features/reports/ReportsPage'
+import PositionsPage from './features/positions/PositionsPage'
+import OrgUnitsPage from './features/org-units/OrgUnitsPage'
+import SkillsPage from './features/skills/SkillsPage'
+import UsersPage from './features/users/UsersPage'
+import UserDetailPage from './features/users/UserDetailPage'
+import TeamsPage from './features/teams/TeamsPage'
 import './styles/fonts.css'
 import './styles/main.css'
 
@@ -36,6 +42,12 @@ createRoot(document.getElementById('root')).render(
             <Route path="tasks/:id" element={<TaskDetailPage />} />
             <Route path="work-logs" element={<WorkLogsPage />} />
             <Route path="reports" element={<ReportsPage />} />
+            <Route path="positions" element={<PositionsPage />} />
+            <Route path="org-units" element={<OrgUnitsPage />} />
+            <Route path="skills" element={<SkillsPage />} />
+            <Route path="users" element={<UsersPage />} />
+            <Route path="users/:id" element={<UserDetailPage />} />
+            <Route path="teams" element={<TeamsPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Routes>
