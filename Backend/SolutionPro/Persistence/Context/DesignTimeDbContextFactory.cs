@@ -4,8 +4,8 @@ using Microsoft.EntityFrameworkCore.Design;
 namespace SolutionPro.Persistence.Context;
 
 /// <summary>
-/// Used only by the EF Core tooling (migrations). Migrations are generated for SQL Server, which is
-/// the production provider; the development runtime uses SQLite with a schema created from the model.
+/// Used only by the EF Core tooling (migrations). The project targets SQL Server only, so every
+/// migration is generated against the SQL Server provider.
 /// </summary>
 public class DesignTimeDbContextFactory : IDesignTimeDbContextFactory<AppDbContext>
 {

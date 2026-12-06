@@ -46,14 +46,11 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, IdentityRole<Guid
         base.OnModelCreating(builder);
         builder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);
 
-        // SQL Server maintains a rowversion column automatically. SQLite has no equivalent,
-        // so the token stays unused there and concurrency is guarded by transactions.
-        if (Database.ProviderName?.Contains("SqlServer", StringComparison.Ordinal) == true)
-        {
-            builder.Entity<ServiceRequest>().Property(r => r.RowVersion).IsRowVersion();
-            builder.Entity<WorkTask>().Property(t => t.RowVersion).IsRowVersion();
-            builder.Entity<WorkLog>().Property(w => w.RowVersion).IsRowVersion();
-        }
+        // SQL Server maintains a rowversion column automatically; it is the optimistic concurrency
+        // token for the three aggregates that can be edited concurrently.
+        builder.Entity<ServiceRequest>().Property(r => r.RowVersion).IsRowVersion();
+        builder.Entity<WorkTask>().Property(t => t.RowVersion).IsRowVersion();
+        builder.Entity<WorkLog>().Property(w => w.RowVersion).IsRowVersion();
     }
 
     public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)

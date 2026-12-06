@@ -1,0 +1,42 @@
+/*
+  IRANSans (IRANSansWeb) — self-hosted so the UI never depends on a third-party CDN.
+  The font is licensed by FontIran (fontiran.com); obtain the appropriate license for
+  commercial/organizational use before distributing this project publicly.
+  The Regular file also renders the Persian digits used across the UI.
+*/
+@font-face {
+  font-family: 'IRANSans';
+  src: url('/fonts/IRANSansWeb-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'IRANSans';
+  src: url('/fonts/IRANSansWeb-Light.woff2') format('woff2');
+  font-weight: 300;
+  font-style: normal;
+  font-display: swap;
+}
+
+/*
+  Medium (500) and Bold (700) reuse the regular face and let the browser synthesize
+  the stroke weight, so the family always renders in IRANSans even if only two files
+  are shipped. Replace the src with the licensed Medium/Bold files when available.
+*/
+@font-face {
+  font-family: 'IRANSans';
+  src: url('/fonts/IRANSansWeb-Regular.woff2') format('woff2');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'IRANSans';
+  src: url('/fonts/IRANSansWeb-Regular.woff2') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}

@@ -8,14 +8,12 @@
 - **تصمیم:** نام‌ها و مرزهای موجود حفظ شد؛ namespace ریشه `SolutionPro` است. فقط محتوای لایه‌ها پیاده‌سازی شد.
 - **دلیل:** قاعده `AGENTS.md` مبنی بر حفظ نام‌گذاری واقعی و پرهیز از تخریب ساختار موجود.
 
-## ۲. Provider دیتابیس: SQL Server برای تولید، SQLite برای توسعه
+## ۲. دیتابیس: فقط SQL Server (نسخه ۱۶ به بالا)
 
-- **مسئله:** SQL Server انتخاب پیش‌فرض راهنماست، اما محیط توسعه/آزمون محلی به SQL Server دسترسی ندارد.
-- **تصمیم:** انتخاب Provider از `Database:Provider` خوانده می‌شود:
-  - `SqlServer` (پیش‌فرض `appsettings.json`) + Migration در `Persistence/Context/Migrations`.
-  - `Sqlite` (پیش‌فرض `appsettings.Development.json`) + ساخت شِما با `EnsureCreated`.
-- **پیامدها:** Migrationها فقط برای SQL Server تولید شده‌اند؛ اجرای `dotnet ef migrations` با `DesignTimeDbContextFactory` و بدون اجرای میزبان API انجام می‌شود. برای SQLite از `Migrate()` استفاده نمی‌شود.
-- **ریسک باقی‌مانده:** تفاوت‌های رفتاری دو Provider (مثل پشتیبانی نکردن از SQL APPLY در SQLite) باید در کوئری‌ها لحاظ شود؛ کوئری‌های حساس به APPLY به دو پرس‌وجوی ساده شکسته شده‌اند.
+- **مسئله:** کاربر روی SQL Server 2022 (نسخه ۱۶) کار می‌کند و می‌خواهد EF Core دقیقاً با SQL Server سازگار باشد.
+- **تصمیم:** تنها Provider پروژه `Microsoft.EntityFrameworkCore.SqlServer` است؛ مسیر SQLite، `Database:Provider` و `EnsureCreated` کاملاً حذف شدند. `AddPersistence(connectionString)` تک‌امضاست و `Program.cs` همیشه `Database.MigrateAsync()` را اجرا می‌کند.
+- **پیامدها:** شِما فقط از طریق Migration مدیریت می‌شود؛ `dotnet ef migrations` با `DesignTimeDbContextFactory` و بدون اجرای میزبان API اجرا می‌شود. `RowVersion` روی `ServiceRequest`/`WorkTask`/`WorkLog` در همه جا `IsRowVersion()` است، چون `rowversion` واقعی SQL Server رفتار بهتری برای کنترل هم‌زمانی خوش‌بینانه دارد.
+- **ریسک باقی‌مانده:** اجرای API در محیط توسعه نیازمند دسترسی به یک نمونه SQL Server است (در محیط کاری کاربر موجود است). در این محیط توسعه، تأیید فقط در سطح Build انجام شده است.
 
 ## ۳. احراز هویت: ASP.NET Core Identity + JWT
 
@@ -62,3 +60,10 @@
 2. حداکثر ساعت یک گزارش کارکرد ۲۴ ساعت و حداکثر نفرساعت تخمینی ۱۰۰۰۰ در Domain به‌صورت ثابت تعریف شده‌اند؛ در صورت وجود سیاست سازمانی متفاوت، به تنظیمات منتقل می‌شوند.
 3. ارجاع هم‌زمان به چند گروه پیاده‌سازی نشده، اما مدل داده (`RequestAssignment` چندتایی) توسعه آن را دشوار نمی‌کند.
 4. تاریخ‌ها به UTC ذخیره و در رابط کاربری با تقویم فارسی نمایش داده می‌شوند.
+
+## ۱۱. سیستم طراحی رابط کاربری: Material Design 3 + IRANSans
+
+- **تصمیم:** کل رابط کاربری با توکن‌های Material Design 3 بازنویسی شد (رنگ‌های نقش‌محور، elevation، state layer، دکمه‌های filled/tonal/outlined/text، chip، کارت، جدول و navigation drawer). توکن‌ها فقط در `src/styles/main.css` تعریف شده‌اند تا تغییر تم از یک نقطه انجام شود.
+- **فونت:** IRANSans به‌صورت self-host در `public/fonts/` و با `@font-face` در `src/styles/fonts.css` بارگذاری می‌شود؛ وابستگی به CDN حذف شد. مجوز فونت بر عهده سازمان است (FontIran).
+- **ملاحظات شناختی:** برچسب‌های همیشه دیده‌شدنی به‌جای floating label (کاهش بار حافظه کاری)، نمایش وضعیت با متن + رنگ به‌جای رنگ تنها، `focus-visible` پرکنتراست، حداقل ناحیه لمسی ۴۴px، اعداد tabular در جدول‌ها، سلسله‌مراتب ثابت سرصفحه/کارت/جدول، و احترام به `prefers-reduced-motion`.
+- **دسترس‌پذیری:** دیالوگ‌ها `role="dialog"` با بستن با Escape و تمرکز اولیه، پیام‌های خطا `role="alert"`، و راهبری با صفحه‌کلید در drawer.

@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { label, tone } from '../lib/statusMaps'
 
 export function Badge({ map, value }) {
@@ -44,8 +45,8 @@ export function Empty({ children = 'موردی برای نمایش وجود ند
 
 export function Spinner() {
   return (
-    <div className="row" style={{ padding: '24px', justifyContent: 'center' }}>
-      <span className="spinner" />
+    <div className="row" style={{ padding: '24px', justifyContent: 'center' }} role="status" aria-live="polite">
+      <span className="spinner" aria-hidden="true" />
       <span className="muted">در حال بارگذاری…</span>
     </div>
   )
@@ -54,17 +55,44 @@ export function Spinner() {
 export function ErrorAlert({ error }) {
   if (!error) return null
   const detail = error?.data?.detail || error?.data?.title || 'خطا در ارتباط با سرور'
-  return <div className="alert alert-error">{detail}</div>
+  return (
+    <div className="alert alert-error" role="alert">
+      {detail}
+    </div>
+  )
 }
 
 export function InfoAlert({ children }) {
-  return <div className="alert alert-info">{children}</div>
+  return (
+    <div className="alert alert-info" role="status">
+      {children}
+    </div>
+  )
 }
 
 export function Modal({ title, onClose, children }) {
+  const dialogRef = useRef(null)
+
+  // Escape closes the dialog and focus moves into it, so keyboard users are never trapped behind the scrim.
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    dialogRef.current?.querySelector('input, select, textarea, button')?.focus()
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [onClose])
+
   return (
     <div className="modal-backdrop" role="presentation" onClick={onClose}>
-      <div className="modal" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
+      <div
+        className="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        ref={dialogRef}
+        onClick={(event) => event.stopPropagation()}
+      >
         <div className="card-head">
           <h2>{title}</h2>
           <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>

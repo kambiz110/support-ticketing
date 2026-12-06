@@ -13,6 +13,7 @@ import TasksPage from './features/tasks/TasksPage'
 import TaskDetailPage from './features/tasks/TaskDetailPage'
 import WorkLogsPage from './features/worklogs/WorkLogsPage'
 import ReportsPage from './features/reports/ReportsPage'
+import './styles/fonts.css'
 import './styles/main.css'
 
 createRoot(document.getElementById('root')).render(

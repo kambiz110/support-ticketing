@@ -10,7 +10,6 @@ using SolutionPro.Infrastructure;
 using SolutionPro.Infrastructure.Identity;
 using SolutionPro.Persistence;
 using SolutionPro.Persistence.Context;
-using PersistenceDI = SolutionPro.Persistence.DependencyInjection;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -43,10 +42,9 @@ builder.Services.AddSwaggerGen(options =>
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
 
-var databaseProvider = builder.Configuration["Database:Provider"] ?? PersistenceDI.SqlServerProvider;
 var connectionString = builder.Configuration.GetConnectionString("Default")
     ?? throw new InvalidOperationException("ConnectionStrings:Default در تنظیمات تعریف نشده است.");
-builder.Services.AddPersistence(databaseProvider, connectionString);
+builder.Services.AddPersistence(connectionString);
 
 var jwtOptions = builder.Configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>() ?? new JwtOptions();
 
@@ -83,21 +81,13 @@ builder.Services.AddCors(options =>
 
 var app = builder.Build();
 
-// Schema creation and seeding: SQLite (development) is created from the model, SQL Server
-// (production) is migrated. Both paths are idempotent.
+// The schema is created and upgraded only through migrations (SQL Server).
 await using (var scope = app.Services.CreateAsyncScope())
 {
     var logger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
-    if (PersistenceDI.IsSqlite(databaseProvider))
-    {
-        await db.Database.EnsureCreatedAsync();
-    }
-    else
-    {
-        await db.Database.MigrateAsync();
-    }
+    await db.Database.MigrateAsync();
 
     var adminPassword = builder.Configuration["Seed:AdminPassword"];
     var seedDemoData = builder.Configuration.GetValue("Seed:DemoData", false);

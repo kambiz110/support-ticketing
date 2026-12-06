@@ -9,30 +9,19 @@ namespace SolutionPro.Persistence;
 
 public static class DependencyInjection
 {
-    public const string SqlServerProvider = "SqlServer";
-    public const string SqliteProvider = "Sqlite";
-
     /// <summary>
     /// Registers the DbContext, the Identity stores and the persistence contract.
-    /// The provider is chosen by configuration so the same model serves SQL Server (production)
-    /// and SQLite (local development and acceptance tests).
+    /// The database is SQL Server (2016 and later, including SQL Server 2022 / version 16);
+    /// schema changes are applied through EF Core migrations.
     /// </summary>
-    public static IServiceCollection AddPersistence(
-        this IServiceCollection services,
-        string provider,
-        string connectionString)
+    public static IServiceCollection AddPersistence(this IServiceCollection services, string connectionString)
     {
         services.AddDbContext<AppDbContext>(options =>
-        {
-            if (provider.Equals(SqliteProvider, StringComparison.OrdinalIgnoreCase))
+            options.UseSqlServer(connectionString, sql =>
             {
-                options.UseSqlite(connectionString);
-            }
-            else
-            {
-                options.UseSqlServer(connectionString, sql => sql.EnableRetryOnFailure(3));
-            }
-        });
+                sql.EnableRetryOnFailure(3);
+                sql.MigrationsAssembly(typeof(AppDbContext).Assembly.FullName);
+            }));
 
         services.AddScoped<IApplicationDbContext>(sp => sp.GetRequiredService<AppDbContext>());
 
@@ -50,7 +39,4 @@ public static class DependencyInjection
 
         return services;
     }
-
-    public static bool IsSqlite(string provider) =>
-        provider.Equals(SqliteProvider, StringComparison.OrdinalIgnoreCase);
 }

@@ -35,7 +35,7 @@ public class ServiceCatalogService : ICatalogService
             .ToListAsync(cancellationToken);
 
         // Types are loaded in a second query and grouped in memory: a nested collection projection
-        // would require SQL APPLY, which SQLite cannot execute.
+        // would multiply the rows and is harder to keep deterministic.
         var typesByCategory = new Dictionary<Guid, List<ServiceTypeDto>>();
         if (query.IncludeTypes && rows.Count > 0)
         {
