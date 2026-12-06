@@ -1,15 +1,14 @@
-using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using SolutionPro.Application;
-using SolutionPro.Application.Common.Authorization;
 using SolutionPro.EndPointApi.Middleware;
 using SolutionPro.Infrastructure;
 using SolutionPro.Infrastructure.Identity;
 using SolutionPro.Persistence;
 using SolutionPro.Persistence.Context;
+using System.Text;
 
 var builder = WebApplication.CreateBuilder(args);
 
