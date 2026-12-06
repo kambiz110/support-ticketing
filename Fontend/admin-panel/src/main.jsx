@@ -1,10 +1,44 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import './index.css'
-import App from './App.jsx'
+import { Provider } from 'react-redux'
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { store } from './app/store'
+import AppLayout from './components/layout/AppLayout'
+import LoginPage from './features/auth/LoginPage'
+import RequireAuth from './features/auth/RequireAuth'
+import DashboardPage from './features/dashboard/DashboardPage'
+import RequestsPage from './features/requests/RequestsPage'
+import RequestDetailPage from './features/requests/RequestDetailPage'
+import TasksPage from './features/tasks/TasksPage'
+import TaskDetailPage from './features/tasks/TaskDetailPage'
+import WorkLogsPage from './features/worklogs/WorkLogsPage'
+import ReportsPage from './features/reports/ReportsPage'
+import './styles/main.css'
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    <App />
+    <Provider store={store}>
+      <BrowserRouter>
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route
+            element={
+              <RequireAuth>
+                <AppLayout />
+              </RequireAuth>
+            }
+          >
+            <Route index element={<DashboardPage />} />
+            <Route path="requests" element={<RequestsPage />} />
+            <Route path="requests/:id" element={<RequestDetailPage />} />
+            <Route path="tasks" element={<TasksPage />} />
+            <Route path="tasks/:id" element={<TaskDetailPage />} />
+            <Route path="work-logs" element={<WorkLogsPage />} />
+            <Route path="reports" element={<ReportsPage />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Route>
+        </Routes>
+      </BrowserRouter>
+    </Provider>
   </StrictMode>,
 )

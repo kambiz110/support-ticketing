@@ -1,0 +1,119 @@
+using SolutionPro.Application.Common.Models;
+using SolutionPro.Domain.Enums;
+
+namespace SolutionPro.Application.Features.Tasks;
+
+public sealed record TaskAssignmentDto
+{
+    public Guid Id { get; init; }
+    public Guid UserId { get; init; }
+    public string UserFullName { get; init; } = string.Empty;
+    public ResponsibilityType ResponsibilityType { get; init; }
+    public bool IsActive { get; init; }
+    public DateTime AssignedAt { get; init; }
+}
+
+public record WorkTaskListItemDto
+{
+    public Guid Id { get; init; }
+    public string TaskNumber { get; init; } = string.Empty;
+    public string Title { get; init; } = string.Empty;
+    public WorkTaskStatus Status { get; init; }
+    public Priority Priority { get; init; }
+    public DateTime StartDate { get; init; }
+    public DateTime DueDate { get; init; }
+    public decimal EstimatedHours { get; init; }
+    public decimal EffortConsumedHours { get; init; }
+    public decimal? EffortProgressPercent { get; init; }
+    public int CompletionPercentage { get; init; }
+    public Guid? TeamId { get; init; }
+    public string TeamName { get; init; } = string.Empty;
+    public Guid? RelatedRequestId { get; init; }
+    public string? RelatedRequestNumber { get; init; }
+    public IReadOnlyList<string> AssigneeNames { get; init; } = Array.Empty<string>();
+    public bool IsOverdue { get; init; }
+}
+
+public sealed record WorkTaskDetailDto : WorkTaskListItemDto
+{
+    public string? Description { get; init; }
+    public Guid CreatedByUserId { get; init; }
+    public string CreatedByName { get; init; } = string.Empty;
+    public Guid? ParentTaskId { get; init; }
+    public IReadOnlyList<TaskAssignmentDto> Assignments { get; init; } = Array.Empty<TaskAssignmentDto>();
+    public IReadOnlyList<Guid> SubTaskIds { get; init; } = Array.Empty<Guid>();
+    public decimal PendingHours { get; init; }
+}
+
+public sealed record CreateWorkTaskRequest
+{
+    public string Title { get; init; } = string.Empty;
+    public string? Description { get; init; }
+    public Guid? TeamId { get; init; }
+    public Guid? RelatedRequestId { get; init; }
+    public Guid? ParentTaskId { get; init; }
+    public DateTime StartDate { get; init; }
+    public DateTime DueDate { get; init; }
+    public decimal EstimatedHours { get; init; }
+    public Priority Priority { get; init; } = Priority.Normal;
+    public IReadOnlyList<Guid> AssigneeIds { get; init; } = Array.Empty<Guid>();
+}
+
+public sealed record UpdateWorkTaskRequest
+{
+    public string Title { get; init; } = string.Empty;
+    public string? Description { get; init; }
+    public Guid? TeamId { get; init; }
+    public DateTime StartDate { get; init; }
+    public DateTime DueDate { get; init; }
+    public decimal EstimatedHours { get; init; }
+    public Priority Priority { get; init; } = Priority.Normal;
+}
+
+public sealed record AssignWorkTaskRequest
+{
+    public IReadOnlyList<Guid> UserIds { get; init; } = Array.Empty<Guid>();
+    public ResponsibilityType ResponsibilityType { get; init; } = ResponsibilityType.Owner;
+}
+
+public sealed record ChangeWorkTaskStatusRequest
+{
+    public WorkTaskStatus TargetStatus { get; init; }
+}
+
+public sealed record SetTaskProgressRequest
+{
+    public int Percentage { get; init; }
+}
+
+public sealed class WorkTaskQuery : PageQuery
+{
+    public WorkTaskStatus? Status { get; init; }
+    public Priority? Priority { get; init; }
+    public Guid? TeamId { get; init; }
+    public Guid? RelatedRequestId { get; init; }
+    public bool AssignedToMe { get; init; }
+    public bool OverdueOnly { get; init; }
+}
+
+public interface IWorkTaskService
+{
+    Task<PagedResult<WorkTaskListItemDto>> GetListAsync(WorkTaskQuery query, CancellationToken cancellationToken);
+
+    Task<WorkTaskDetailDto> GetByIdAsync(Guid id, CancellationToken cancellationToken);
+
+    Task<WorkTaskDetailDto> CreateAsync(CreateWorkTaskRequest request, CancellationToken cancellationToken);
+
+    Task<WorkTaskDetailDto> UpdateAsync(Guid id, UpdateWorkTaskRequest request, CancellationToken cancellationToken);
+
+    Task<WorkTaskDetailDto> AssignAsync(Guid id, AssignWorkTaskRequest request, CancellationToken cancellationToken);
+
+    Task<WorkTaskDetailDto> RemoveAssignmentAsync(Guid id, Guid assignmentId, CancellationToken cancellationToken);
+
+    Task<WorkTaskDetailDto> ChangeStatusAsync(
+        Guid id,
+        ChangeWorkTaskStatusRequest request,
+        CancellationToken cancellationToken);
+
+    Task<WorkTaskDetailDto> SetProgressAsync(Guid id, SetTaskProgressRequest request, CancellationToken cancellationToken);
+}

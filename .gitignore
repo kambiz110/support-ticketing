@@ -271,3 +271,11 @@ appsettings*.json
 # Project specific
 # ---------------------------------------------------------------------------
 basir_1_7/Content/
+# local sqlite development database
+*.db
+*.db-shm
+*.db-wal
+
+# committed templates for local configuration (no secrets inside)
+!appsettings.example.json
+!appsettings.Development.example.json

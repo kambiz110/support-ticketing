@@ -1,0 +1,100 @@
+import { label, tone } from '../lib/statusMaps'
+
+export function Badge({ map, value }) {
+  return <span className={`badge badge-${tone(map, value)}`}>{label(map, value)}</span>
+}
+
+export function Card({ title, action, children }) {
+  return (
+    <section className="card">
+      {(title || action) && (
+        <div className="card-head">
+          {title ? <h2>{title}</h2> : <span />}
+          {action}
+        </div>
+      )}
+      {children}
+    </section>
+  )
+}
+
+export function Stat({ label: text, value, note }) {
+  return (
+    <div className="stat">
+      <div className="stat-label">{text}</div>
+      <div className="stat-value">{value}</div>
+      {note ? <div className="stat-note">{note}</div> : null}
+    </div>
+  )
+}
+
+export function Field({ label: text, hint, children }) {
+  return (
+    <div className="field">
+      <label>{text}</label>
+      {children}
+      {hint ? <span className="small muted">{hint}</span> : null}
+    </div>
+  )
+}
+
+export function Empty({ children = 'موردی برای نمایش وجود ندارد.' }) {
+  return <div className="empty">{children}</div>
+}
+
+export function Spinner() {
+  return (
+    <div className="row" style={{ padding: '24px', justifyContent: 'center' }}>
+      <span className="spinner" />
+      <span className="muted">در حال بارگذاری…</span>
+    </div>
+  )
+}
+
+export function ErrorAlert({ error }) {
+  if (!error) return null
+  const detail = error?.data?.detail || error?.data?.title || 'خطا در ارتباط با سرور'
+  return <div className="alert alert-error">{detail}</div>
+}
+
+export function InfoAlert({ children }) {
+  return <div className="alert alert-info">{children}</div>
+}
+
+export function Modal({ title, onClose, children }) {
+  return (
+    <div className="modal-backdrop" role="presentation" onClick={onClose}>
+      <div className="modal" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
+        <div className="card-head">
+          <h2>{title}</h2>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
+            بستن
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
+  )
+}
+
+export function Pagination({ page, pageSize, totalCount, onChange }) {
+  const totalPages = pageSize > 0 ? Math.max(1, Math.ceil(totalCount / pageSize)) : 1
+  return (
+    <div className="pagination">
+      <span className="small muted">
+        صفحه {page} از {totalPages} — مجموع {totalCount} مورد
+      </span>
+      <button type="button" className="btn btn-ghost btn-sm" disabled={page <= 1} onClick={() => onChange(page - 1)}>
+        قبلی
+      </button>
+      <button
+        type="button"
+        className="btn btn-ghost btn-sm"
+        disabled={page >= totalPages}
+        onClick={() => onChange(page + 1)}
+      >
+        بعدی
+      </button>
+    </div>
+  )
+}

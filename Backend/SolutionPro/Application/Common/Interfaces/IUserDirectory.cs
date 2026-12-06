@@ -1,0 +1,63 @@
+using SolutionPro.Application.Common.Models;
+
+namespace SolutionPro.Application.Common.Interfaces;
+
+public sealed record UserSummaryDto
+{
+    public Guid Id { get; init; }
+    public string UserName { get; init; } = string.Empty;
+    public string FullName { get; init; } = string.Empty;
+    public string? Email { get; init; }
+    public Guid? OrganizationalUnitId { get; init; }
+    public string? OrganizationalUnitName { get; init; }
+    public bool IsActive { get; init; }
+    public IReadOnlyList<string> Roles { get; init; } = Array.Empty<string>();
+}
+
+public sealed class UserQuery : PageQuery
+{
+    public Guid? OrganizationalUnitId { get; init; }
+    public string? Role { get; init; }
+    public bool? IsActive { get; init; }
+}
+
+public sealed record CreateUserRequest
+{
+    public string UserName { get; init; } = string.Empty;
+    public string FullName { get; init; } = string.Empty;
+    public string? Email { get; init; }
+    public string Password { get; init; } = string.Empty;
+    public Guid? OrganizationalUnitId { get; init; }
+    public Guid? PositionId { get; init; }
+    public IReadOnlyList<string> Roles { get; init; } = Array.Empty<string>();
+}
+
+public sealed record UpdateUserRequest
+{
+    public string FullName { get; init; } = string.Empty;
+    public string? Email { get; init; }
+    public Guid? OrganizationalUnitId { get; init; }
+    public Guid? PositionId { get; init; }
+    public bool IsActive { get; init; } = true;
+    public IReadOnlyList<string> Roles { get; init; } = Array.Empty<string>();
+}
+
+/// <summary>
+/// Reads and maintains user accounts. Implemented on top of ASP.NET Core Identity.
+/// </summary>
+public interface IUserDirectory
+{
+    Task<PagedResult<UserSummaryDto>> GetUsersAsync(UserQuery query, CancellationToken cancellationToken);
+
+    Task<UserSummaryDto> GetByIdAsync(Guid id, CancellationToken cancellationToken);
+
+    Task<IReadOnlyDictionary<Guid, UserSummaryDto>> GetByIdsAsync(
+        IReadOnlyCollection<Guid> ids,
+        CancellationToken cancellationToken);
+
+    Task<Guid> CreateAsync(CreateUserRequest request, CancellationToken cancellationToken);
+
+    Task UpdateAsync(Guid id, UpdateUserRequest request, CancellationToken cancellationToken);
+
+    Task ResetPasswordAsync(Guid id, string newPassword, CancellationToken cancellationToken);
+}
