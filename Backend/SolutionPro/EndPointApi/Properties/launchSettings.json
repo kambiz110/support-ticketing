@@ -1,4 +1,5 @@
 {
+<<<<<<< HEAD
   "$schema": "https://json.schemastore.org/launchsettings.json",
   "profiles": {
     "http": {
@@ -6,18 +7,45 @@
       "dotnetRunMessages": true,
       "launchBrowser": false,
       "applicationUrl": "http://localhost:5080",
+=======
+  "profiles": {
+    "http": {
+      "commandName": "Project",
+>>>>>>> 06aa3ee (run chanded)
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development"
-      }
+      },
+      "dotnetRunMessages": true,
+      "applicationUrl": "http://localhost:5197"
     },
     "https": {
       "commandName": "Project",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      },
       "dotnetRunMessages": true,
+<<<<<<< HEAD
       "launchBrowser": false,
       "applicationUrl": "https://localhost:7142;http://localhost:5080",
+=======
+      "applicationUrl": "https://localhost:7142;http://localhost:5197"
+    },
+    "IIS Express": {
+      "commandName": "IISExpress",
+      "launchBrowser": true,
+>>>>>>> 06aa3ee (run chanded)
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development"
       }
+    }
+  },
+  "$schema": "https://json.schemastore.org/launchsettings.json",
+  "iisSettings": {
+    "windowsAuthentication": false,
+    "anonymousAuthentication": true,
+    "iisExpress": {
+      "applicationUrl": "http://localhost:61215/",
+      "sslPort": 44399
     }
   }
 }

@@ -78,9 +78,9 @@ public static class DatabaseSeeder
         }
 
         var it = new OrganizationalUnit { Name = "اداره فناوری اطلاعات و ارتباطات", Code = "IT" };
-        var admin = new OrganizationalUnit { Name = "معاونت اداری و مالی", Code = "ADMIN" };
-        var accounting = new OrganizationalUnit { Name = "واحد حسابداری", Code = "ACC", Parent = admin };
-        var health = new OrganizationalUnit { Name = "معاونت بهداشتی", Code = "HEALTH" };
+        var admin = new OrganizationalUnit { Name = " اداری و مالی", Code = "ADMIN" };
+        var accounting = new OrganizationalUnit { Name = "معاونت تربیت و آموزش", Code = "ACC", Parent = admin };
+        var health = new OrganizationalUnit { Name = "معاونت نظارت و ارزشیابی مکتبی", Code = "HEALTH" };
 
         db.OrganizationalUnits.AddRange(it, admin, accounting, health);
         await db.SaveChangesAsync(cancellationToken);

@@ -1,6 +1,7 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv } from 'vite'
 
+<<<<<<< HEAD
 // The API is proxied in development so the browser talks to one origin (no CORS,
 // cookies stay simple). Override the backend with VITE_API_TARGET in .env.local
 // (e.g. VITE_API_TARGET=https://localhost:44399) without editing this file; the
@@ -21,6 +22,14 @@ export default defineConfig(({ mode }) => {
           secure: !apiTarget.startsWith('https'),
         },
       },
+=======
+// The API is proxied in development so the browser talks to one origin (no CORS, cookies stay simple).
+export default defineConfig({
+  plugins: [react()],
+  server: {
+    port: 5173,
+    proxy: { '/api': { target: 'https://localhost:44399', changeOrigin: true, secure: false } }
+>>>>>>> 06aa3ee (run chanded)
     },
   }
 })
