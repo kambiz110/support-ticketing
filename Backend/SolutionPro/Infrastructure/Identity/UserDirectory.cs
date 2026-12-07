@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using SolutionPro.Application.Common.Authorization;
 using SolutionPro.Application.Common.Exceptions;
 using SolutionPro.Application.Common.Interfaces;
 using SolutionPro.Application.Common.Models;
@@ -13,12 +14,18 @@ public class UserDirectory : IUserDirectory
 {
     private readonly AppDbContext _db;
     private readonly UserManager<ApplicationUser> _userManager;
+    private readonly RoleManager<IdentityRole<Guid>> _roleManager;
     private readonly TimeProvider _timeProvider;
 
-    public UserDirectory(AppDbContext db, UserManager<ApplicationUser> userManager, TimeProvider timeProvider)
+    public UserDirectory(
+        AppDbContext db,
+        UserManager<ApplicationUser> userManager,
+        RoleManager<IdentityRole<Guid>> roleManager,
+        TimeProvider timeProvider)
     {
         _db = db;
         _userManager = userManager;
+        _roleManager = roleManager;
         _timeProvider = timeProvider;
     }
 
@@ -188,6 +195,7 @@ public class UserDirectory : IUserDirectory
 
         if (request.Roles.Count > 0)
         {
+            await EnsureRolesExistAsync(request.Roles, cancellationToken);
             await _userManager.AddToRolesAsync(user, request.Roles);
         }
 
@@ -206,6 +214,17 @@ public class UserDirectory : IUserDirectory
 
         await EnsureUnitExistsAsync(request.OrganizationalUnitId, cancellationToken);
 
+        var currentRoles = await _userManager.GetRolesAsync(user);
+        var requestedRoles = request.Roles.Distinct().ToList();
+        await EnsureRolesExistAsync(requestedRoles, cancellationToken);
+
+        var removesAdministrator = currentRoles.Contains(AppRoles.SystemAdministrator) &&
+                                   !requestedRoles.Contains(AppRoles.SystemAdministrator);
+        if (currentRoles.Contains(AppRoles.SystemAdministrator) && (!request.IsActive || removesAdministrator))
+        {
+            await EnsureAnotherActiveAdministratorAsync(user, cancellationToken);
+        }
+
         user.FullName = request.FullName.Trim();
         user.Email = request.Email;
         user.OrganizationalUnitId = request.OrganizationalUnitId;
@@ -218,9 +237,6 @@ public class UserDirectory : IUserDirectory
             throw new DomainException(string.Join(" ", result.Errors.Select(e => e.Description)));
         }
 
-        var currentRoles = await _userManager.GetRolesAsync(user);
-        var requestedRoles = request.Roles.Distinct().ToList();
-
         var toRemove = currentRoles.Except(requestedRoles).ToList();
         if (toRemove.Count > 0)
         {
@@ -231,6 +247,97 @@ public class UserDirectory : IUserDirectory
         if (toAdd.Count > 0)
         {
             await _userManager.AddToRolesAsync(user, toAdd);
+        }
+    }
+
+    public async Task DeactivateAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var user = await _userManager.FindByIdAsync(id.ToString())
+            ?? throw new NotFoundException("کاربر", id);
+
+        if (!user.IsActive)
+        {
+            return;
+        }
+
+        if (await _userManager.IsInRoleAsync(user, AppRoles.SystemAdministrator))
+        {
+            await EnsureAnotherActiveAdministratorAsync(user, cancellationToken);
+        }
+
+        user.IsActive = false;
+        var result = await _userManager.UpdateAsync(user);
+        if (!result.Succeeded)
+        {
+            throw new DomainException(string.Join(" ", result.Errors.Select(e => e.Description)));
+        }
+    }
+
+    public async Task<IReadOnlyList<RoleDto>> GetRolesAsync(CancellationToken cancellationToken)
+    {
+        var roles = await _db.Roles.AsNoTracking().OrderBy(r => r.Name).ToListAsync(cancellationToken);
+        var counts = await _db.UserRoles
+            .GroupBy(ur => ur.RoleId)
+            .Select(g => new { RoleId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.RoleId, x => x.Count, cancellationToken);
+
+        return roles.Select(role => new RoleDto
+        {
+            Name = role.Name ?? string.Empty,
+            MemberCount = counts.GetValueOrDefault(role.Id)
+        }).ToList();
+    }
+
+    public async Task AddToRoleAsync(Guid userId, string role, CancellationToken cancellationToken)
+    {
+        var user = await _userManager.FindByIdAsync(userId.ToString())
+            ?? throw new NotFoundException("کاربر", userId);
+
+        if (!await _roleManager.RoleExistsAsync(role))
+        {
+            throw new NotFoundException("نقش", role);
+        }
+
+        if (await _userManager.IsInRoleAsync(user, role))
+        {
+            return;
+        }
+
+        var result = await _userManager.AddToRoleAsync(user, role);
+        if (!result.Succeeded)
+        {
+            throw new DomainException(string.Join(" ", result.Errors.Select(e => e.Description)));
+        }
+    }
+
+    public async Task RemoveFromRoleAsync(Guid userId, string role, CancellationToken cancellationToken)
+    {
+        var user = await _userManager.FindByIdAsync(userId.ToString())
+            ?? throw new NotFoundException("کاربر", userId);
+
+        if (!await _roleManager.RoleExistsAsync(role))
+        {
+            throw new NotFoundException("نقش", role);
+        }
+
+        if (!await _userManager.IsInRoleAsync(user, role))
+        {
+            return;
+        }
+
+        if (role == AppRoles.SystemAdministrator)
+        {
+            var administrators = await _userManager.GetUsersInRoleAsync(AppRoles.SystemAdministrator);
+            if (administrators.Count(u => u.IsActive) <= 1)
+            {
+                throw new DomainException("آخرین مدیر سامانه را نمی‌توان از این نقش حذف کرد.");
+            }
+        }
+
+        var result = await _userManager.RemoveFromRoleAsync(user, role);
+        if (!result.Succeeded)
+        {
+            throw new DomainException(string.Join(" ", result.Errors.Select(e => e.Description)));
         }
     }
 
@@ -252,6 +359,28 @@ public class UserDirectory : IUserDirectory
     {
         var user = await _userManager.FindByIdAsync(userId.ToString());
         return user is null ? Array.Empty<string>() : (await _userManager.GetRolesAsync(user)).ToList();
+    }
+
+    private async Task EnsureAnotherActiveAdministratorAsync(
+        ApplicationUser user,
+        CancellationToken cancellationToken)
+    {
+        var administrators = await _userManager.GetUsersInRoleAsync(AppRoles.SystemAdministrator);
+        if (administrators.Count(u => u.Id != user.Id && u.IsActive) == 0)
+        {
+            throw new DomainException("حداقل یک مدیر سامانه فعال باید باقی بماند.");
+        }
+    }
+
+    private async Task EnsureRolesExistAsync(IEnumerable<string> roles, CancellationToken cancellationToken)
+    {
+        foreach (var role in roles.Distinct())
+        {
+            if (!await _roleManager.RoleExistsAsync(role))
+            {
+                throw new NotFoundException("نقش", role);
+            }
+        }
     }
 
     private async Task EnsureUnitExistsAsync(Guid? unitId, CancellationToken cancellationToken)

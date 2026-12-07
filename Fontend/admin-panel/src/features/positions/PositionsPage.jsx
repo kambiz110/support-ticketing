@@ -1,20 +1,37 @@
 import { useState } from 'react'
-import { useGetPositionsQuery, useCreatePositionMutation, useUpdatePositionMutation, useGetUnitsQuery } from '../../app/api'
+import {
+  useGetPositionsQuery,
+  useCreatePositionMutation,
+  useUpdatePositionMutation,
+  useDeletePositionMutation,
+  useGetUnitsQuery,
+} from '../../app/api'
 import { Card, Modal, Field } from '../../components/ui'
 
+function flattenUnits(nodes, result = []) {
+  for (const node of nodes ?? []) {
+    result.push(node)
+    flattenUnits(node.children, result)
+  }
+  return result
+}
+
 export default function PositionsPage() {
-  const [includeInactive] = useState(false)
-  const [, setModalOpen] = useState(false)
+  const [includeInactive, setIncludeInactive] = useState(false)
+  const [modalOpen, setModalOpen] = useState(false)
   const [editing, setEditing] = useState(null)
 
   const { data: positions, isLoading, refetch } = useGetPositionsQuery(includeInactive)
-  const { data: units } = useGetUnitsQuery()
+  const { data: unitTree } = useGetUnitsQuery()
   const create = useCreatePositionMutation()
   const update = useUpdatePositionMutation()
+  const remove = useDeletePositionMutation()
+
+  const units = flattenUnits(unitTree)
 
   const handleSave = async (request) => {
     if (editing) {
-      await update.mutate({ id: editing.Id, ...request })
+      await update.mutate({ id: editing.id, ...request })
     } else {
       await create.mutate(request)
     }
@@ -31,8 +48,11 @@ export default function PositionsPage() {
     setEditing(position)
     setModalOpen(true)
   }
-
-  const unitOptions = (units?.map((u) => ({ id: u.Id, label: `${u.Code} — ${u.Name}` })) ?? [])
+  const handleDelete = async (position) => {
+    if (!confirm(`جایگاه «${position.title}» غیرفعال شود؟`)) return
+    await remove.mutate(position.id)
+    refetch()
+  }
 
   return (
     <div className="grid">
@@ -40,6 +60,18 @@ export default function PositionsPage() {
         title="جایگاه‌های شغلی"
         action={<button className="btn" onClick={openCreate}>ایجاد جایگاه</button>}
       >
+        <div className="row" style={{ marginBottom: 14 }}>
+          <label className="row small" style={{ gap: 6 }}>
+            <input
+              type="checkbox"
+              checked={includeInactive}
+              onChange={(e) => setIncludeInactive(e.target.checked)}
+              style={{ width: 'auto' }}
+            />
+            نمایش موارد غیرفعال
+          </label>
+        </div>
+
         <div className="table-wrap">
           <table className="data">
             <thead>
@@ -56,16 +88,21 @@ export default function PositionsPage() {
               ) : positions?.length === 0 ? (
                 <tr><td colSpan="4" className="muted">هیچ جایگاهی در دسترس نیست.</td></tr>
               ) : positions?.map((p) => (
-                <tr key={p.Id}>
-                  <td style={{ fontWeight: 500 }}>{p.Title}</td>
-                  <td className="muted">{p.OrganizationalUnitName ?? '—'}</td>
+                <tr key={p.id}>
+                  <td style={{ fontWeight: 500 }}>{p.title}</td>
+                  <td className="muted">{p.organizationalUnitName ?? '—'}</td>
                   <td>
-                    <span className={`badge badge-${p.IsActive ? 'success' : 'warning'}`}>
-                      {p.IsActive ? 'فعال' : 'غیرفعال'}
+                    <span className={`badge badge-${p.isActive ? 'success' : 'warning'}`}>
+                      {p.isActive ? 'فعال' : 'غیرفعال'}
                     </span>
                   </td>
                   <td>
-                    <button className="btn btn-ghost btn-sm" onClick={() => openEdit(p)}>ویرایش</button>
+                    <div className="row" style={{ gap: 4 }}>
+                      <button className="btn btn-ghost btn-sm" onClick={() => openEdit(p)}>ویرایش</button>
+                      {p.isActive && (
+                        <button className="btn btn-danger btn-sm" onClick={() => handleDelete(p)}>حذف</button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -74,50 +111,50 @@ export default function PositionsPage() {
         </div>
       </Card>
 
-      <Modal
-        title={editing ? 'ویرایش جایگاه' : 'ایجاد جایگاه'}
-        onClose={() => setModalOpen(false)}
-      >
-        <SaveForm
-          editing={editing}
-          units={unitOptions}
-          onSave={handleSave}
-          onCancel={() => setModalOpen(false)}
-        />
-      </Modal>
+      {modalOpen && (
+        <Modal
+          title={editing ? 'ویرایش جایگاه' : 'ایجاد جایگاه'}
+          onClose={() => setModalOpen(false)}
+        >
+          <SaveForm
+            key={editing?.id ?? 'new'}
+            editing={editing}
+            units={units}
+            onSave={handleSave}
+            onCancel={() => setModalOpen(false)}
+          />
+        </Modal>
+      )}
     </div>
   )
 }
 
 function SaveForm({ editing, units, onSave, onCancel }) {
-  const [title, setTitle] = useState(editing?.Title ?? '')
-  const [isActive, setIsActive] = useState(editing?.IsActive ?? true)
-  const [unitId, setUnitId] = useState(editing?.OrganizationalUnitId ?? null)
+  const [title, setTitle] = useState(editing?.title ?? '')
+  const [isActive, setIsActive] = useState(editing?.isActive ?? true)
+  const [unitId, setUnitId] = useState(editing?.organizationalUnitId ?? '')
 
   const invalid = !title.trim()
   const submit = async (e) => {
     e.preventDefault()
     if (invalid) return
-    await onSave({ Title: title.trim(), IsActive: isActive, OrganizationalUnitId: unitId })
+    await onSave({
+      title: title.trim(),
+      isActive,
+      organizationalUnitId: unitId || null,
+    })
   }
 
   return (
     <form onSubmit={submit}>
       <Field label="عنوان جایگاه" hint="نام شغلی/جایگاه (الزامی)">
-        <input
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          required
-        />
+        <input value={title} onChange={(e) => setTitle(e.target.value)} required />
       </Field>
       <Field label="واحد سازمانی" hint="اختیاری">
-        <select
-          value={unitId ?? ''}
-          onChange={(e) => setUnitId(e.target.value ? e.target.value : null)}
-        >
+        <select value={unitId} onChange={(e) => setUnitId(e.target.value)}>
           <option value="">— بدون واحد</option>
           {units.map((u) => (
-            <option key={u.id} value={u.id}>{u.label}</option>
+            <option key={u.id} value={u.id}>{u.code} — {u.name}</option>
           ))}
         </select>
       </Field>
@@ -127,7 +164,7 @@ function SaveForm({ editing, units, onSave, onCancel }) {
           فعال
         </label>
         <div className="row">
-          <button type="button" className="btn btn-ghost" onClick={onCancel}>ادامه بدون ذخیره</button>
+          <button type="button" className="btn btn-ghost" onClick={onCancel}>انصراف</button>
           <button type="submit" className="btn" disabled={invalid}>ذخیره</button>
         </div>
       </div>

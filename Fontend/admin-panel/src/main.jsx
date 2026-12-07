@@ -19,6 +19,7 @@ import SkillsPage from './features/skills/SkillsPage'
 import UsersPage from './features/users/UsersPage'
 import UserDetailPage from './features/users/UserDetailPage'
 import TeamsPage from './features/teams/TeamsPage'
+import RolesPage from './features/roles/RolesPage'
 import './styles/fonts.css'
 import './styles/main.css'
 
@@ -47,6 +48,7 @@ createRoot(document.getElementById('root')).render(
             <Route path="skills" element={<SkillsPage />} />
             <Route path="users" element={<UsersPage />} />
             <Route path="users/:id" element={<UserDetailPage />} />
+            <Route path="roles" element={<RolesPage />} />
             <Route path="teams" element={<TeamsPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>

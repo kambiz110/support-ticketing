@@ -1,19 +1,25 @@
 import { useState } from 'react'
-import { useGetSkillsQuery, useCreateSkillMutation, useUpdateSkillMutation } from '../../app/api'
+import {
+  useGetSkillsQuery,
+  useCreateSkillMutation,
+  useUpdateSkillMutation,
+  useDeleteSkillMutation,
+} from '../../app/api'
 import { Card, Modal, Field } from '../../components/ui'
 
 export default function SkillsPage() {
-  const [includeInactive] = useState(false)
-  const [, setModalOpen] = useState(false)
+  const [includeInactive, setIncludeInactive] = useState(false)
+  const [modalOpen, setModalOpen] = useState(false)
   const [editing, setEditing] = useState(null)
 
   const { data: skills, isLoading, refetch } = useGetSkillsQuery(includeInactive)
   const create = useCreateSkillMutation()
   const update = useUpdateSkillMutation()
+  const remove = useDeleteSkillMutation()
 
   const handleSave = async (request) => {
     if (editing) {
-      await update.mutate({ id: editing.Id, ...request })
+      await update.mutate({ id: editing.id, ...request })
     } else {
       await create.mutate(request)
     }
@@ -30,6 +36,11 @@ export default function SkillsPage() {
     setEditing(skill)
     setModalOpen(true)
   }
+  const handleDelete = async (skill) => {
+    if (!confirm(`تخصص «${skill.name}» غیرفعال شود؟`)) return
+    await remove.mutate(skill.id)
+    refetch()
+  }
 
   return (
     <div className="grid">
@@ -37,6 +48,18 @@ export default function SkillsPage() {
         title="تخصص‌ها"
         action={<button className="btn" onClick={openCreate}>ایجاد تخصص</button>}
       >
+        <div className="row" style={{ marginBottom: 14 }}>
+          <label className="row small" style={{ gap: 6 }}>
+            <input
+              type="checkbox"
+              checked={includeInactive}
+              onChange={(e) => setIncludeInactive(e.target.checked)}
+              style={{ width: 'auto' }}
+            />
+            نمایش موارد غیرفعال
+          </label>
+        </div>
+
         <div className="table-wrap">
           <table className="data">
             <thead>
@@ -53,16 +76,21 @@ export default function SkillsPage() {
               ) : skills?.length === 0 ? (
                 <tr><td colSpan="4" className="muted">هیچ تخصصی در دسترس نیست.</td></tr>
               ) : skills?.map((s) => (
-                <tr key={s.Id}>
-                  <td style={{ fontWeight: 500 }}>{s.Name}</td>
-                  <td className="small wrap">{s.Description ?? '—'}</td>
+                <tr key={s.id}>
+                  <td style={{ fontWeight: 500 }}>{s.name}</td>
+                  <td className="small wrap">{s.description ?? '—'}</td>
                   <td>
-                    <span className={`badge badge-${s.IsActive ? 'success' : 'warning'}`}>
-                      {s.IsActive ? 'فعال' : 'غیرفعال'}
+                    <span className={`badge badge-${s.isActive ? 'success' : 'warning'}`}>
+                      {s.isActive ? 'فعال' : 'غیرفعال'}
                     </span>
                   </td>
                   <td>
-                    <button className="btn btn-ghost btn-sm" onClick={() => openEdit(s)}>ویرایش</button>
+                    <div className="row" style={{ gap: 4 }}>
+                      <button className="btn btn-ghost btn-sm" onClick={() => openEdit(s)}>ویرایش</button>
+                      {s.isActive && (
+                        <button className="btn btn-danger btn-sm" onClick={() => handleDelete(s)}>حذف</button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -71,26 +99,33 @@ export default function SkillsPage() {
         </div>
       </Card>
 
-      <Modal
-        title={editing ? 'ویرایش تخصص' : 'ایجاد تخصص'}
-        onClose={() => setModalOpen(false)}
-      >
-        <SaveForm editing={editing} onSave={handleSave} onCancel={() => setModalOpen(false)} />
-      </Modal>
+      {modalOpen && (
+        <Modal
+          title={editing ? 'ویرایش تخصص' : 'ایجاد تخصص'}
+          onClose={() => setModalOpen(false)}
+        >
+          <SaveForm
+            key={editing?.id ?? 'new'}
+            editing={editing}
+            onSave={handleSave}
+            onCancel={() => setModalOpen(false)}
+          />
+        </Modal>
+      )}
     </div>
   )
 }
 
 function SaveForm({ editing, onSave, onCancel }) {
-  const [name, setName] = useState(editing?.Name ?? '')
-  const [description, setDescription] = useState(editing?.Description ?? '')
-  const [isActive, setIsActive] = useState(editing?.IsActive ?? true)
+  const [name, setName] = useState(editing?.name ?? '')
+  const [description, setDescription] = useState(editing?.description ?? '')
+  const [isActive, setIsActive] = useState(editing?.isActive ?? true)
 
   const invalid = !name.trim()
   const submit = async (e) => {
     e.preventDefault()
     if (invalid) return
-    await onSave({ Name: name.trim(), Description: description.trim(), IsActive: isActive })
+    await onSave({ name: name.trim(), description: description.trim() || null, isActive })
   }
 
   return (

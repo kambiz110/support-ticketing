@@ -78,11 +78,15 @@ public interface IOrganizationService
 
     Task<OrganizationalUnitDto> UpdateUnitAsync(Guid id, SaveOrganizationalUnitRequest request, CancellationToken cancellationToken);
 
+    Task DeleteUnitAsync(Guid id, CancellationToken cancellationToken);
+
     Task<IReadOnlyList<SkillDto>> GetSkillsAsync(bool includeInactive, CancellationToken cancellationToken);
 
     Task<SkillDto> CreateSkillAsync(SaveSkillRequest request, CancellationToken cancellationToken);
 
     Task<SkillDto> UpdateSkillAsync(Guid id, SaveSkillRequest request, CancellationToken cancellationToken);
+
+    Task DeleteSkillAsync(Guid id, CancellationToken cancellationToken);
 }
 
 public interface ITeamService
@@ -94,6 +98,8 @@ public interface ITeamService
     Task<TeamDto> CreateTeamAsync(SaveTeamRequest request, CancellationToken cancellationToken);
 
     Task<TeamDto> UpdateTeamAsync(Guid id, SaveTeamRequest request, CancellationToken cancellationToken);
+
+    Task DeleteTeamAsync(Guid id, CancellationToken cancellationToken);
 
     Task<TeamMemberDto> AddMemberAsync(Guid teamId, AddTeamMemberRequest request, CancellationToken cancellationToken);
 

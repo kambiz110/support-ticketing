@@ -22,7 +22,7 @@ const baseQueryWithReauth = async (args, apiCtx, extraOptions) => {
 export const api = createApi({
   reducerPath: 'api',
   baseQuery: baseQueryWithReauth,
-  tagTypes: ['Request', 'Task', 'WorkLog', 'Catalog', 'Team', 'User', 'Summary', 'Position', 'UserSkill', 'OrgUnit'],
+  tagTypes: ['Request', 'Task', 'WorkLog', 'Catalog', 'Team', 'User', 'Summary', 'Position', 'UserSkill', 'OrgUnit', 'Role'],
   endpoints: (builder) => ({
     login: builder.mutation({
       query: (body) => ({ url: '/auth/login', method: 'POST', body }),
@@ -154,6 +154,10 @@ export const api = createApi({
       query: ({ id, ...body }) => ({ url: `/teams/${id}`, method: 'PUT', body }),
       invalidatesTags: ['Team'],
     }),
+    deleteTeam: builder.mutation({
+      query: (id) => ({ url: `/teams/${id}`, method: 'DELETE' }),
+      invalidatesTags: ['Team'],
+    }),
     addTeamMember: builder.mutation({
       query: ({ id, ...body }) => ({ url: `/teams/${id}/members`, method: 'POST', body }),
       invalidatesTags: ['Team'],
@@ -174,6 +178,10 @@ export const api = createApi({
       query: ({ id, ...body }) => ({ url: `/organizational-units/${id}`, method: 'PUT', body }),
       invalidatesTags: ['OrgUnit'],
     }),
+    deleteOrgUnit: builder.mutation({
+      query: (id) => ({ url: `/organizational-units/${id}`, method: 'DELETE' }),
+      invalidatesTags: ['OrgUnit'],
+    }),
     getUsers: builder.query({
       query: (params) => ({ url: '/users', params }),
       providesTags: ['User'],
@@ -188,7 +196,11 @@ export const api = createApi({
     }),
     updateUser: builder.mutation({
       query: ({ id, ...body }) => ({ url: `/users/${id}`, method: 'PUT', body }),
-      invalidatesTags: ['User'],
+      invalidatesTags: ['User', 'Role'],
+    }),
+    deleteUser: builder.mutation({
+      query: (id) => ({ url: `/users/${id}`, method: 'DELETE' }),
+      invalidatesTags: ['User', 'Role'],
     }),
     resetUserPassword: builder.mutation({
       query: ({ id, ...body }) => ({ url: `/users/${id}/reset-password`, method: 'POST', body }),
@@ -208,6 +220,10 @@ export const api = createApi({
       query: ({ id, ...body }) => ({ url: `/positions/${id}`, method: 'PUT', body }),
       invalidatesTags: ['Position'],
     }),
+    deletePosition: builder.mutation({
+      query: (id) => ({ url: `/positions/${id}`, method: 'DELETE' }),
+      invalidatesTags: ['Position'],
+    }),
 
     // ---- Skills ----
     getSkills: builder.query({
@@ -220,6 +236,10 @@ export const api = createApi({
     }),
     updateSkill: builder.mutation({
       query: ({ id, ...body }) => ({ url: `/skills/${id}`, method: 'PUT', body }),
+      invalidatesTags: ['Catalog'],
+    }),
+    deleteSkill: builder.mutation({
+      query: (id) => ({ url: `/skills/${id}`, method: 'DELETE' }),
       invalidatesTags: ['Catalog'],
     }),
 
@@ -246,6 +266,20 @@ export const api = createApi({
         method: 'DELETE',
       }),
       invalidatesTags: ['UserSkill'],
+    }),
+
+    // ---- Roles ----
+    getRoles: builder.query({
+      query: () => '/roles',
+      providesTags: ['Role'],
+    }),
+    addRoleMember: builder.mutation({
+      query: ({ role, userId }) => ({ url: `/roles/${role}/users/${userId}`, method: 'POST' }),
+      invalidatesTags: ['Role', 'User'],
+    }),
+    removeRoleMember: builder.mutation({
+      query: ({ role, userId }) => ({ url: `/roles/${role}/users/${userId}`, method: 'DELETE' }),
+      invalidatesTags: ['Role', 'User'],
     }),
   }),
 })
@@ -280,24 +314,32 @@ export const {
   useGetTeamQuery,
   useCreateTeamMutation,
   useUpdateTeamMutation,
+  useDeleteTeamMutation,
   useAddTeamMemberMutation,
   useRemoveTeamMemberMutation,
   useGetUnitsQuery,
   useCreateOrgUnitMutation,
   useUpdateOrgUnitMutation,
+  useDeleteOrgUnitMutation,
   useGetUsersQuery,
   useCreateUserMutation,
   useUpdateUserMutation,
+  useDeleteUserMutation,
   useResetUserPasswordMutation,
   useGetPositionsQuery,
   useCreatePositionMutation,
   useUpdatePositionMutation,
+  useDeletePositionMutation,
   useGetSkillsQuery,
   useCreateSkillMutation,
   useUpdateSkillMutation,
+  useDeleteSkillMutation,
   useGetUserQuery,
   useGetUserSkillsQuery,
   useAssignUserSkillMutation,
   useUpdateUserSkillLevelMutation,
   useRemoveUserSkillMutation,
+  useGetRolesQuery,
+  useAddRoleMemberMutation,
+  useRemoveRoleMemberMutation,
 } = api

@@ -1,8 +1,10 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SolutionPro.Application.Common.Authorization;
+using SolutionPro.Application.Common.Exceptions;
 using SolutionPro.Application.Common.Interfaces;
 using SolutionPro.Application.Common.Models;
+using SolutionPro.Domain.Common;
 
 namespace SolutionPro.EndPointApi.Controllers;
 
@@ -41,6 +43,31 @@ public class UsersController : ControllerBase
     [HttpPut("{id:guid}")]
     public async Task<IActionResult> Update(Guid id, UpdateUserRequest request, CancellationToken cancellationToken)
     {
+        if (!request.IsActive)
+        {
+            if (!_currentUser.IsInRole(AppRoles.SystemAdministrator))
+            {
+                throw new ForbiddenAccessException("غیرفعال‌سازی کاربران فقط توسط مدیر سامانه مجاز است.");
+            }
+
+            if (_currentUser.UserId == id)
+            {
+                throw new DomainException("حساب کاربری خودتان را نمی‌توانید غیرفعال کنید.");
+            }
+        }
+
+        if (!_currentUser.IsInRole(AppRoles.SystemAdministrator))
+        {
+            var existing = await _users.GetByIdAsync(id, cancellationToken);
+            var requestedRoles = request.Roles.Distinct().OrderBy(r => r).ToArray();
+            var currentRoles = existing.Roles.Distinct().OrderBy(r => r).ToArray();
+
+            if (!requestedRoles.SequenceEqual(currentRoles))
+            {
+                throw new ForbiddenAccessException("تغییر نقش کاربران فقط توسط مدیر سامانه مجاز است.");
+            }
+        }
+
         await _users.UpdateAsync(id, request, cancellationToken);
         return NoContent();
     }
@@ -50,6 +77,19 @@ public class UsersController : ControllerBase
     public async Task<IActionResult> ResetPassword(Guid id, ResetPasswordRequest request, CancellationToken cancellationToken)
     {
         await _users.ResetPasswordAsync(id, request.NewPassword, cancellationToken);
+        return NoContent();
+    }
+
+    [HttpDelete("{id:guid}")]
+    [Authorize(Roles = AppRoles.SystemAdministrator)]
+    public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken)
+    {
+        if (_currentUser.UserId == id)
+        {
+            throw new DomainException("حساب کاربری خودتان را نمی‌توانید غیرفعال کنید.");
+        }
+
+        await _users.DeactivateAsync(id, cancellationToken);
         return NoContent();
     }
 }

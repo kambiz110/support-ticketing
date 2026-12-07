@@ -34,6 +34,14 @@ public class OrganizationalUnitsController : ControllerBase
         SaveOrganizationalUnitRequest request,
         CancellationToken cancellationToken) =>
         Ok(await _organization.UpdateUnitAsync(id, request, cancellationToken));
+
+    [HttpDelete("{id:guid}")]
+    [Authorize(Roles = AppRoles.ManagerRoles)]
+    public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken)
+    {
+        await _organization.DeleteUnitAsync(id, cancellationToken);
+        return NoContent();
+    }
 }
 
 [ApiController]
@@ -63,6 +71,14 @@ public class SkillsController : ControllerBase
         SaveSkillRequest request,
         CancellationToken cancellationToken) =>
         Ok(await _organization.UpdateSkillAsync(id, request, cancellationToken));
+
+    [HttpDelete("{id:guid}")]
+    [Authorize(Roles = AppRoles.ManagerRoles)]
+    public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken)
+    {
+        await _organization.DeleteSkillAsync(id, cancellationToken);
+        return NoContent();
+    }
 }
 
 [ApiController]
@@ -96,6 +112,14 @@ public class TeamsController : ControllerBase
         SaveTeamRequest request,
         CancellationToken cancellationToken) =>
         Ok(await _teams.UpdateTeamAsync(id, request, cancellationToken));
+
+    [HttpDelete("{id:guid}")]
+    [Authorize(Roles = AppRoles.ManagerRoles)]
+    public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken)
+    {
+        await _teams.DeleteTeamAsync(id, cancellationToken);
+        return NoContent();
+    }
 
     [HttpPost("{id:guid}/members")]
     [Authorize(Roles = AppRoles.ManagerRoles)]

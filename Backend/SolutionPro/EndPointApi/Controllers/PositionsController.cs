@@ -34,4 +34,12 @@ public class PositionsController : ControllerBase
         SavePositionRequest request,
         CancellationToken cancellationToken) =>
         Ok(await _positions.UpdatePositionAsync(id, request, cancellationToken));
+
+    [HttpDelete("{id:guid}")]
+    [Authorize(Roles = AppRoles.ManagerRoles)]
+    public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken)
+    {
+        await _positions.DeletePositionAsync(id, cancellationToken);
+        return NoContent();
+    }
 }

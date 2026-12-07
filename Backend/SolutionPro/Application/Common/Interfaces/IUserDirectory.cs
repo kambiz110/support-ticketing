@@ -44,6 +44,12 @@ public sealed record UpdateUserRequest
     public IReadOnlyList<string> Roles { get; init; } = Array.Empty<string>();
 }
 
+public sealed record RoleDto
+{
+    public string Name { get; init; } = string.Empty;
+    public int MemberCount { get; init; }
+}
+
 /// <summary>
 /// Reads and maintains user accounts. Implemented on top of ASP.NET Core Identity.
 /// </summary>
@@ -61,5 +67,13 @@ public interface IUserDirectory
 
     Task UpdateAsync(Guid id, UpdateUserRequest request, CancellationToken cancellationToken);
 
+    Task DeactivateAsync(Guid id, CancellationToken cancellationToken);
+
     Task ResetPasswordAsync(Guid id, string newPassword, CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<RoleDto>> GetRolesAsync(CancellationToken cancellationToken);
+
+    Task AddToRoleAsync(Guid userId, string role, CancellationToken cancellationToken);
+
+    Task RemoveFromRoleAsync(Guid userId, string role, CancellationToken cancellationToken);
 }

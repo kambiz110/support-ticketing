@@ -1,29 +1,44 @@
 import { useState } from 'react'
-import { useGetTeamsQuery, useCreateTeamMutation, useUpdateTeamMutation, useAddTeamMemberMutation, useRemoveTeamMemberMutation, useGetUsersQuery, useGetSkillsQuery } from '../../app/api'
+import {
+  useGetTeamsQuery,
+  useCreateTeamMutation,
+  useUpdateTeamMutation,
+  useDeleteTeamMutation,
+  useAddTeamMemberMutation,
+  useRemoveTeamMemberMutation,
+  useGetUsersQuery,
+  useGetSkillsQuery,
+} from '../../app/api'
 import { Card, Modal, Field, Badge } from '../../components/ui'
 import { MultiSelect } from '../../components/MultiSelect'
 
 export default function TeamsPage() {
-  const [includeInactive] = useState(false)
-  const [, setModalOpen] = useState(false)
+  const [includeInactive, setIncludeInactive] = useState(false)
+  const [modalOpen, setModalOpen] = useState(false)
   const [editing, setEditing] = useState(null)
-  const [, setMemberModalOpen] = useState(false)
-  const [selectedTeam, setSelectedTeam] = useState(null)
+  const [memberModalOpen, setMemberModalOpen] = useState(false)
+  const [selectedTeamId, setSelectedTeamId] = useState(null)
 
   const { data: teams, isLoading, refetch } = useGetTeamsQuery(includeInactive)
-  const { data: users } = useGetUsersQuery({})
+  const { data: usersPage } = useGetUsersQuery({ page: 1, pageSize: 500, isActive: true })
   const { data: skills } = useGetSkillsQuery()
   const create = useCreateTeamMutation()
   const update = useUpdateTeamMutation()
+  const remove = useDeleteTeamMutation()
   const addMember = useAddTeamMemberMutation()
   const removeMember = useRemoveTeamMemberMutation()
 
-  const userOptions = (users ?? []).map((u) => ({ id: u.Id, label: `${u.UserName} — ${u.FullName}` }))
-  const skillOptions = (skills ?? []).map((s) => ({ id: s.Id, label: s.Name }))
+  const selectedTeam = (teams ?? []).find((t) => t.id === selectedTeamId) ?? null
+
+  const userOptions = (usersPage?.items ?? []).map((u) => ({
+    id: u.id,
+    label: `${u.userName} — ${u.fullName}`,
+  }))
+  const skillOptions = (skills ?? []).map((s) => ({ id: s.id, label: s.name }))
 
   const handleSave = async (request) => {
     if (editing) {
-      await update.mutate({ id: editing.Id, ...request })
+      await update.mutate({ id: editing.id, ...request })
     } else {
       await create.mutate(request)
     }
@@ -40,25 +55,44 @@ export default function TeamsPage() {
     setEditing(team)
     setModalOpen(true)
   }
-  const openAddMember = (team) => {
-    setSelectedTeam(team)
+  const openMembers = (team) => {
+    setSelectedTeamId(team.id)
     setMemberModalOpen(true)
   }
-  const openRemoveMember = (teamId, member) => {
-    if (!confirm('عضویت این کاربر را حذف کنید؟')) return
-    removeMember.mutate({ id: teamId, memberId: member.Id })
+  const handleDelete = async (team) => {
+    if (!confirm(`تیم «${team.name}» غیرفعال شود؟`)) return
+    await remove.mutate(team.id)
+    if (selectedTeamId === team.id) setMemberModalOpen(false)
     refetch()
   }
-
+  const handleRemoveMember = async (member) => {
+    if (!confirm('عضویت این کاربر را حذف کنید؟')) return
+    await removeMember.mutate({ id: selectedTeamId, memberId: member.id })
+    refetch()
+  }
   const handleAddMember = async (request) => {
-    await addMember.mutate({ id: selectedTeam.Id, ...request })
-    setMemberModalOpen(false)
+    await addMember.mutate({ id: selectedTeamId, ...request })
     refetch()
   }
 
   return (
     <div className="grid">
-      <Card title="تیم‌های تخصصی" action={<button className="btn" onClick={openCreate}>ایجاد تیم</button>}>
+      <Card
+        title="تیم‌های تخصصی"
+        action={<button className="btn" onClick={openCreate}>ایجاد تیم</button>}
+      >
+        <div className="row" style={{ marginBottom: 14 }}>
+          <label className="row small" style={{ gap: 6 }}>
+            <input
+              type="checkbox"
+              checked={includeInactive}
+              onChange={(e) => setIncludeInactive(e.target.checked)}
+              style={{ width: 'auto' }}
+            />
+            نمایش موارد غیرفعال
+          </label>
+        </div>
+
         <div className="table-wrap">
           <table className="data">
             <thead>
@@ -77,35 +111,38 @@ export default function TeamsPage() {
               ) : teams?.length === 0 ? (
                 <tr><td colSpan="6" className="muted">هیچ تیمی در دسترس نیست.</td></tr>
               ) : teams?.map((t) => (
-                <tr key={t.Id}>
-                  <td style={{ fontWeight: 500 }}>{t.Name}</td>
-                  <td className="muted">{t.Code}</td>
-                  <td className="small mute">
-                    {t.SkillIds?.length === 0 ? (
+                <tr key={t.id}>
+                  <td style={{ fontWeight: 500 }}>{t.name}</td>
+                  <td className="muted">{t.code}</td>
+                  <td className="small">
+                    {t.skillIds?.length === 0 ? (
                       <span className="muted">بدون تخصص</span>
                     ) : (
                       <div className="row" style={{ gap: 4, flexWrap: 'wrap' }}>
-                        {t.SkillIds.map((sid) => {
-                          const skill = (skills ?? []).find((s) => s.Id === sid)
+                        {t.skillIds.map((sid) => {
+                          const skill = (skills ?? []).find((s) => s.id === sid)
                           return skill ? (
-                            <Badge key={sid} map={{ Skill: skill.Name }} value={skill.Name} />
+                            <Badge key={sid} map={{ Skill: skill.name }} value={skill.name} />
                           ) : null
                         })}
                       </div>
                     )}
                   </td>
                   <td>
-                    <span className="small">{t.Members?.length ?? 0} عضو</span>
+                    <span className="small">{t.members?.length ?? 0} عضو</span>
                   </td>
                   <td>
-                    <span className={`badge badge-${t.IsActive ? 'success' : 'warning'}`}>
-                      {t.IsActive ? 'فعال' : 'غیرفعال'}
+                    <span className={`badge badge-${t.isActive ? 'success' : 'warning'}`}>
+                      {t.isActive ? 'فعال' : 'غیرفعال'}
                     </span>
                   </td>
                   <td>
                     <div className="row" style={{ gap: 4 }}>
                       <button className="btn btn-ghost btn-sm" onClick={() => openEdit(t)}>ویرایش</button>
-                      <button className="btn btn-ghost btn-sm" onClick={() => openAddMember(t)}>اعضا</button>
+                      <button className="btn btn-ghost btn-sm" onClick={() => openMembers(t)}>اعضا</button>
+                      {t.isActive && (
+                        <button className="btn btn-danger btn-sm" onClick={() => handleDelete(t)}>حذف</button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -115,40 +152,53 @@ export default function TeamsPage() {
         </div>
       </Card>
 
-      <Modal title={editing ? 'ویرایش تیم' : 'ایجاد تیم'} onClose={() => setModalOpen(false)}>
-        <SaveForm editing={editing} skills={skillOptions} onSave={handleSave} onCancel={() => setModalOpen(false)} />
-      </Modal>
+      {modalOpen && (
+        <Modal title={editing ? 'ویرایش تیم' : 'ایجاد تیم'} onClose={() => setModalOpen(false)}>
+          <SaveForm
+            key={editing?.id ?? 'new'}
+            editing={editing}
+            skills={skillOptions}
+            onSave={handleSave}
+            onCancel={() => setModalOpen(false)}
+          />
+        </Modal>
+      )}
 
-      <Modal title={`اعضا — ${selectedTeam?.Name ?? 'تیم'}`} onClose={() => setMemberModalOpen(false)}>
-        <MemberForm
-          users={userOptions}
-          members={selectedTeam?.Members ?? []}
-          onAdd={handleAddMember}
-          onRemove={(m) => openRemoveMember(selectedTeam.Id, m)}
-          onCancel={() => setMemberModalOpen(false)}
-        />
-      </Modal>
+      {memberModalOpen && selectedTeam && (
+        <Modal
+          title={`اعضا — ${selectedTeam.name}`}
+          onClose={() => setMemberModalOpen(false)}
+        >
+          <MemberForm
+            users={userOptions}
+            members={selectedTeam.members ?? []}
+            onAdd={handleAddMember}
+            onRemove={handleRemoveMember}
+            onCancel={() => setMemberModalOpen(false)}
+          />
+        </Modal>
+      )}
     </div>
   )
 }
 
 function SaveForm({ editing, skills, onSave, onCancel }) {
-  const [name, setName] = useState(editing?.Name ?? '')
-  const [code, setCode] = useState(editing?.Code ?? '')
-  const [description, setDescription] = useState(editing?.Description ?? '')
-  const [skillIds, setSkillIds] = useState(editing?.SkillIds ?? [])
-  const [isActive, setIsActive] = useState(editing?.IsActive ?? true)
+  const [name, setName] = useState(editing?.name ?? '')
+  const [code, setCode] = useState(editing?.code ?? '')
+  const [description, setDescription] = useState(editing?.description ?? '')
+  const [skillIds, setSkillIds] = useState(editing?.skillIds ?? [])
+  const [isActive, setIsActive] = useState(editing?.isActive ?? true)
 
   const invalid = !name.trim() || !code.trim()
   const submit = async (e) => {
     e.preventDefault()
     if (invalid) return
     await onSave({
-      Name: name.trim(),
-      Code: code.trim().toUpperCase(),
-      Description: description.trim() || undefined,
-      SkillIds: skillIds,
-      IsActive: isActive,
+      name: name.trim(),
+      code: code.trim().toUpperCase(),
+      description: description.trim() || null,
+      skillIds,
+      isActive,
     })
   }
 
@@ -182,13 +232,13 @@ function MemberForm({ users, members, onAdd, onRemove, onCancel }) {
   const [userId, setUserId] = useState('')
   const [isLeader, setIsLeader] = useState(false)
 
-  const assignedUserIds = members.map((m) => m.UserId)
+  const assignedUserIds = members.map((m) => m.userId)
   const availableUsers = users.filter((u) => !assignedUserIds.includes(u.id))
 
   const handleAdd = async (e) => {
     e.preventDefault()
     if (!userId) return
-    await onAdd({ UserId: userId, IsLeader: isLeader })
+    await onAdd({ userId, isLeader })
     setUserId('')
     setIsLeader(false)
   }
@@ -220,11 +270,12 @@ function MemberForm({ users, members, onAdd, onRemove, onCancel }) {
           <div className="muted">هیچ عضوی در این تیم نیست.</div>
         ) : (
           members.map((m) => (
-            <div key={m.Id} className="row" style={{ alignItems: 'center', justifyContent: 'space-between', background: 'var(--surface-container-low)', padding: '10px 12px', borderRadius: 8 }}>
-              <span>{m.UserFullName}</span>
-              <div className="row" style={{ gap: 6 }}>
-                <button className="btn btn-ghost btn-sm" onClick={() => onRemove(m)}>حذف</button>
-              </div>
+            <div key={m.id} className="row" style={{ alignItems: 'center', justifyContent: 'space-between', background: 'var(--surface-container-low)', padding: '10px 12px', borderRadius: 8 }}>
+              <span>
+                {m.userFullName}
+                {m.isLeader ? <span className="badge badge-primary" style={{ marginLeft: 8 }}>سرپرست</span> : null}
+              </span>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => onRemove(m)}>حذف</button>
             </div>
           ))
         )}

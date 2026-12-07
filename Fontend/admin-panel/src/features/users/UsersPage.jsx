@@ -1,46 +1,63 @@
-import { useState } from 'react'
-import { useGetUsersQuery, useCreateUserMutation, useUpdateUserMutation, useGetUnitsQuery, useGetPositionsQuery } from '../../app/api'
-import { Card, Modal, Field, Badge, Pagination } from '../../components/ui'
+import { useMemo, useState } from 'react'
+import { useSelector } from 'react-redux'
+import { Link } from 'react-router-dom'
+import {
+  useGetUsersQuery,
+  useCreateUserMutation,
+  useUpdateUserMutation,
+  useDeleteUserMutation,
+  useGetUnitsQuery,
+  useGetPositionsQuery,
+} from '../../app/api'
+import { selectRoles } from '../auth/authSlice'
+import { Card, Modal, Field, Pagination } from '../../components/ui'
 import { MultiSelect } from '../../components/MultiSelect'
-import { AppRoles } from '../../lib/statusMaps'
+import { AppRoles, ROLE_LABELS } from '../../lib/statusMaps'
+
+function flattenUnits(nodes, result = []) {
+  for (const node of nodes ?? []) {
+    result.push(node)
+    flattenUnits(node.children, result)
+  }
+  return result
+}
 
 export default function UsersPage() {
+  const currentRoles = useSelector(selectRoles)
+  const canManageRoles = currentRoles.includes(AppRoles.SystemAdministrator)
+  const canDelete = canManageRoles
+
   const [includeInactive, setIncludeInactive] = useState(false)
   const [roleFilter, setRoleFilter] = useState('')
-  const [unitFilter, setUnitFilter] = useState(null)
+  const [unitFilter, setUnitFilter] = useState('')
   const [page, setPage] = useState(1)
   const [pageSize] = useState(20)
   const [search, setSearch] = useState('')
-
-  const [, setModalOpen] = useState(false)
+  const [modalOpen, setModalOpen] = useState(false)
   const [editing, setEditing] = useState(null)
 
   const { data, isLoading, refetch } = useGetUsersQuery({
-    IsActive: includeInactive ? undefined : true,
+    isActive: includeInactive ? undefined : true,
     role: roleFilter || undefined,
-    OrganizationalUnitId: unitFilter ?? undefined,
+    organizationalUnitId: unitFilter || undefined,
     page,
     pageSize,
-    search,
+    search: search || undefined,
   })
-  const { data: units } = useGetUnitsQuery()
+  const { data: unitTree } = useGetUnitsQuery()
   const { data: positions } = useGetPositionsQuery()
   const create = useCreateUserMutation()
   const update = useUpdateUserMutation()
+  const remove = useDeleteUserMutation()
 
-  const roleOptions = AppRoles.All.map((r) => ({ id: r, label: r }))
-
-  const unitOptions = (units ?? [])
-    .filter((u) => editing ? u.Id !== editing.OrganizationalUnitId : true)
-    .map((u) => ({ id: u.Id, label: `${u.Code} — ${u.Name}` }))
-
-  const positionOptions = (positions ?? [])
-    .filter((p) => editing ? p.Id !== editing.OrganizationalUnitId : true)
-    .map((p) => ({ id: p.Id, label: p.Title }))
+  const units = useMemo(() => flattenUnits(unitTree), [unitTree])
+  const unitOptions = units.map((u) => ({ id: u.id, label: `${u.code} — ${u.name}` }))
+  const positionOptions = (positions ?? []).map((p) => ({ id: p.id, label: p.title }))
+  const roleOptions = AppRoles.All.map((r) => ({ id: r, label: ROLE_LABELS[r] ?? r }))
 
   const handleSave = async (request) => {
     if (editing) {
-      await update.mutate({ id: editing.Id, ...request })
+      await update.mutate({ id: editing.id, ...request })
     } else {
       await create.mutate(request)
     }
@@ -49,16 +66,26 @@ export default function UsersPage() {
     refetch()
   }
 
+  const openCreate = () => {
+    setEditing(null)
+    setModalOpen(true)
+  }
   const openEdit = (user) => {
     setEditing(user)
     setModalOpen(true)
   }
-
-  const selectedRoles = editing?.Roles ?? []
+  const handleDelete = async (user) => {
+    if (!confirm(`حساب «${user.fullName}» غیرفعال شود؟`)) return
+    await remove.mutate(user.id)
+    refetch()
+  }
 
   return (
     <div className="grid">
-      <Card title="کاربران سامانه">
+      <Card
+        title="کاربران سامانه"
+        action={<button className="btn" onClick={openCreate}>ایجاد کاربر</button>}
+      >
         <div className="row" style={{ marginBottom: 16, flexWrap: 'wrap' }}>
           <div className="field" style={{ marginBottom: 0 }}>
             <label>جستجو</label>
@@ -71,32 +98,36 @@ export default function UsersPage() {
           <div className="field" style={{ marginBottom: 0 }}>
             <label>نقش</label>
             <select
-              value={roleFilter ?? ''}
+              value={roleFilter}
               onChange={(e) => { setRoleFilter(e.target.value); setPage(1) }}
             >
               <option value="">همه نقش‌ها</option>
               {AppRoles.All.map((r) => (
-                <option key={r} value={r}>{r}</option>
+                <option key={r} value={r}>{ROLE_LABELS[r] ?? r}</option>
               ))}
             </select>
           </div>
           <div className="field" style={{ marginBottom: 0 }}>
             <label>واحد سازمانی</label>
             <select
-              value={unitFilter ?? ''}
-              onChange={(e) => { setUnitFilter(e.target.value ? e.target.value : null); setPage(1) }}
+              value={unitFilter}
+              onChange={(e) => { setUnitFilter(e.target.value); setPage(1) }}
             >
               <option value="">همه واحدها</option>
-              {(units ?? []).map((u) => (
-                <option key={u.Id} value={u.Id}>{u.Name}</option>
+              {units.map((u) => (
+                <option key={u.id} value={u.id}>{u.name}</option>
               ))}
             </select>
           </div>
           <div className="field" style={{ marginBottom: 0 }}>
-            <label>نمایش غیرفعال</label>
+            <label>وضعیت</label>
             <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <input type="checkbox" checked={includeInactive} onChange={(e) => setIncludeInactive(e.target.checked)} />
-              نمایش
+              <input
+                type="checkbox"
+                checked={includeInactive}
+                onChange={(e) => { setIncludeInactive(e.target.checked); setPage(1) }}
+              />
+              نمایش غیرفعال‌ها
             </label>
           </div>
         </div>
@@ -117,34 +148,38 @@ export default function UsersPage() {
             <tbody>
               {isLoading ? (
                 <tr><td colSpan="7" className="muted">در حال بارگذاری…</td></tr>
-              ) : data?.Items.length === 0 ? (
+              ) : data?.items?.length === 0 ? (
                 <tr><td colSpan="7" className="muted">کاری برای نمایش وجود ندارد.</td></tr>
-              ) : data?.Items.map((u) => (
-                <tr key={u.Id}>
-                  <td><code className="small">{u.UserName}</code></td>
-                  <td>{u.FullName}</td>
-                  <td className="muted">{u.OrganizationalUnitName ?? '—'}</td>
+              ) : data?.items?.map((u) => (
+                <tr key={u.id}>
+                  <td><code className="small">{u.userName}</code></td>
+                  <td>{u.fullName}</td>
+                  <td className="muted">{u.organizationalUnitName ?? '—'}</td>
                   <td>
-                    {u.Roles?.length === 0 ? (
+                    {u.roles?.length === 0 ? (
                       <span className="muted">بدون نقش</span>
                     ) : (
                       <div className="row" style={{ gap: 4, flexWrap: 'wrap' }}>
-                        {u.Roles.map((r) => (
-                          <Badge key={r} map={{ Role: r }} value={r} />
+                        {u.roles?.map((r) => (
+                          <span key={r} className="badge badge-info">{ROLE_LABELS[r] ?? r}</span>
                         ))}
                       </div>
                     )}
                   </td>
-                  <td className="muted">
-                    {u.PositionName ?? '—'}
-                  </td>
+                  <td className="muted">{u.positionName ?? '—'}</td>
                   <td>
-                    <span className={`badge badge-${u.IsActive ? 'success' : 'warning'}`}>
-                      {u.IsActive ? 'فعال' : 'غیرفعال'}
+                    <span className={`badge badge-${u.isActive ? 'success' : 'warning'}`}>
+                      {u.isActive ? 'فعال' : 'غیرفعال'}
                     </span>
                   </td>
                   <td>
-                    <button className="btn btn-ghost btn-sm" onClick={() => openEdit(u)}>ویرایش</button>
+                    <div className="row" style={{ gap: 4 }}>
+                      <Link className="btn btn-ghost btn-sm" to={`/users/${u.id}`}>جزئیات</Link>
+                      <button className="btn btn-ghost btn-sm" onClick={() => openEdit(u)}>ویرایش</button>
+                      {canDelete && u.isActive && (
+                        <button className="btn btn-danger btn-sm" onClick={() => handleDelete(u)}>حذف</button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -153,40 +188,44 @@ export default function UsersPage() {
         </div>
 
         <Pagination
-          page={data?.Page ?? 1}
-          pageSize={data?.PageSize ?? pageSize}
-          totalCount={data?.TotalCount ?? 0}
+          page={data?.page ?? 1}
+          pageSize={data?.pageSize ?? pageSize}
+          totalCount={data?.totalCount ?? 0}
           onChange={(p) => setPage(p)}
         />
       </Card>
 
-      <Modal
-        title={editing ? 'ویرایش کاربر' : 'ایجاد کاربر'}
-        onClose={() => setModalOpen(false)}
-      >
-        <SaveForm
-          editing={editing}
-          units={unitOptions}
-          positions={positionOptions}
-          roles={roleOptions}
-          selectedRoles={selectedRoles}
-          onSave={handleSave}
-          onCancel={() => setModalOpen(false)}
-        />
-      </Modal>
+      {modalOpen && (
+        <Modal
+          title={editing ? 'ویرایش کاربر' : 'ایجاد کاربر'}
+          onClose={() => setModalOpen(false)}
+        >
+          <SaveForm
+            key={editing?.id ?? 'new'}
+            editing={editing}
+            units={unitOptions}
+            positions={positionOptions}
+            roles={roleOptions}
+            canManageRoles={canManageRoles}
+            onSave={handleSave}
+            onCancel={() => setModalOpen(false)}
+          />
+        </Modal>
+      )}
     </div>
   )
 }
 
-function SaveForm({ editing, units, positions, roles, selectedRoles, onSave, onCancel }) {
+function SaveForm({ editing, units, positions, roles, canManageRoles, onSave, onCancel }) {
   const isCreate = !editing
-  const [userName, setUserName] = useState(editing?.UserName ?? '')
-  const [fullName, setFullName] = useState(editing?.FullName ?? '')
-  const [email, setEmail] = useState(editing?.Email ?? '')
+  const [userName, setUserName] = useState(editing?.userName ?? '')
+  const [fullName, setFullName] = useState(editing?.fullName ?? '')
+  const [email, setEmail] = useState(editing?.email ?? '')
   const [password, setPassword] = useState('')
-  const [unitId, setUnitId] = useState(editing?.OrganizationalUnitId ?? null)
-  const [positionId, setPositionId] = useState(editing?.PositionId ?? null)
-  const [selectedRoleIds, setSelectedRoleIds] = useState(selectedRoles)
+  const [unitId, setUnitId] = useState(editing?.organizationalUnitId ?? '')
+  const [positionId, setPositionId] = useState(editing?.positionId ?? '')
+  const [selectedRoles, setSelectedRoles] = useState(editing?.roles ?? [])
+  const [isActive, setIsActive] = useState(editing?.isActive ?? true)
 
   const invalid = isCreate
     ? !userName.trim() || !fullName.trim() || !password.trim()
@@ -196,14 +235,16 @@ function SaveForm({ editing, units, positions, roles, selectedRoles, onSave, onC
     e.preventDefault()
     if (invalid) return
     const request = {
-      UserName: userName.trim(),
-      FullName: fullName.trim(),
-      Email: email.trim() || undefined,
-      Password: password.trim() || undefined,
-      OrganizationalUnitId: unitId,
-      PositionId: positionId,
-      Roles: selectedRoleIds,
-      IsActive: true,
+      fullName: fullName.trim(),
+      email: email.trim() || null,
+      organizationalUnitId: unitId || null,
+      positionId: positionId || null,
+      roles: selectedRoles,
+      isActive,
+    }
+    if (isCreate) {
+      request.userName = userName.trim()
+      request.password = password
     }
     await onSave(request)
   }
@@ -214,11 +255,7 @@ function SaveForm({ editing, units, positions, roles, selectedRoles, onSave, onC
         {isCreate && (
           <>
             <Field label="نام کاربری" hint="الزامی">
-              <input
-                value={userName}
-                onChange={(e) => setUserName(e.target.value)}
-                required
-              />
+              <input value={userName} onChange={(e) => setUserName(e.target.value)} required />
             </Field>
             <Field label="رمز عبور" hint="الزامی (حداقل ۸ کاراکتر)">
               <input
@@ -231,32 +268,37 @@ function SaveForm({ editing, units, positions, roles, selectedRoles, onSave, onC
           </>
         )}
         <Field label="نام کامل" hint="الزامی">
-          <input
-            value={fullName}
-            onChange={(e) => setFullName(e.target.value)}
-            required
-          />
+          <input value={fullName} onChange={(e) => setFullName(e.target.value)} required />
         </Field>
         <Field label="نشانی ایمیل" hint="اختیاری">
-          <input
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-          />
+          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
         </Field>
       </div>
-      <MultiSelect
-        label="نقش‌ها"
-        options={roles}
-        value={selectedRoleIds}
-        onChange={setSelectedRoleIds}
-        placeholder="유전_choice"
-      />
+
+      {canManageRoles ? (
+        <MultiSelect
+          label="نقش‌ها و سطح دسترسی"
+          options={roles}
+          value={selectedRoles}
+          onChange={setSelectedRoles}
+          hint="دسترسی‌های سامانه از طریق نقش‌های انتخاب‌شده اعمال می‌شود."
+        />
+      ) : (
+        <div className="field">
+          <label>نقش‌ها و سطح دسترسی</label>
+          <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+            {selectedRoles.length === 0 ? (
+              <span className="muted">بدون نقش</span>
+            ) : selectedRoles.map((role) => (
+              <span key={role} className="badge badge-info">{ROLE_LABELS[role] ?? role}</span>
+            ))}
+          </div>
+          <span className="small muted">تغییر نقش‌ها فقط توسط مدیر سامانه مجاز است.</span>
+        </div>
+      )}
+
       <Field label="واحد سازمانی" hint="اختیاری">
-        <select
-          value={unitId ?? ''}
-          onChange={(e) => setUnitId(e.target.value ? e.target.value : null)}
-        >
+        <select value={unitId} onChange={(e) => setUnitId(e.target.value)}>
           <option value="">— بدون واحد</option>
           {units.map((u) => (
             <option key={u.id} value={u.id}>{u.label}</option>
@@ -264,21 +306,25 @@ function SaveForm({ editing, units, positions, roles, selectedRoles, onSave, onC
         </select>
       </Field>
       <Field label="جایگاه شغلی" hint="اختیاری">
-        <select
-          value={positionId ?? ''}
-          onChange={(e) => setPositionId(e.target.value ? e.target.value : null)}
-        >
+        <select value={positionId} onChange={(e) => setPositionId(e.target.value)}>
           <option value="">— بدون جایگاه</option>
           {positions.map((p) => (
             <option key={p.id} value={p.id}>{p.label}</option>
           ))}
         </select>
       </Field>
+
       <div className="row" style={{ justifyContent: 'space-between', marginTop: 16 }}>
-        <button type="button" className="btn btn-ghost" onClick={onCancel}>انصراف</button>
-        <button type="submit" className="btn" disabled={invalid}>
-          {isCreate ? 'ایجاد کاربر' : 'ذخیره تغییرات'}
-        </button>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} />
+          حساب فعال
+        </label>
+        <div className="row">
+          <button type="button" className="btn btn-ghost" onClick={onCancel}>انصراف</button>
+          <button type="submit" className="btn" disabled={invalid}>
+            {isCreate ? 'ایجاد کاربر' : 'ذخیره تغییرات'}
+          </button>
+        </div>
       </div>
     </form>
   )

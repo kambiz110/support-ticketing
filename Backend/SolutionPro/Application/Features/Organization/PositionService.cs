@@ -54,7 +54,8 @@ public class PositionService : IPositionService
         var result = await _db.Positions
             .AsNoTracking()
             .Include(p => p.OrganizationalUnit)
-            .FirstOrDefaultAsync(p => p.Id == position.Id, cancellationToken);
+            .FirstOrDefaultAsync(p => p.Id == position.Id, cancellationToken)
+            ?? throw new NotFoundException("جایگاه", position.Id);
 
         return new PositionDto
         {
@@ -89,7 +90,8 @@ public class PositionService : IPositionService
         var result = await _db.Positions
             .AsNoTracking()
             .Include(p => p.OrganizationalUnit)
-            .FirstOrDefaultAsync(p => p.Id == position.Id, cancellationToken);
+            .FirstOrDefaultAsync(p => p.Id == position.Id, cancellationToken)
+            ?? throw new NotFoundException("جایگاه", position.Id);
 
         return new PositionDto
         {
@@ -99,6 +101,21 @@ public class PositionService : IPositionService
             OrganizationalUnitName = result.OrganizationalUnit != null ? result.OrganizationalUnit.Name : null,
             IsActive = result.IsActive
         };
+    }
+
+    public async Task DeletePositionAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var position = await _db.Positions.FirstOrDefaultAsync(p => p.Id == id, cancellationToken)
+            ?? throw new NotFoundException("جایگاه", id);
+
+        // Positions are referenced by user records, so removal is a soft deactivation.
+        if (!position.IsActive)
+        {
+            return;
+        }
+
+        position.IsActive = false;
+        await _db.SaveChangesAsync(cancellationToken);
     }
 
     private static void Validate(SavePositionRequest request)

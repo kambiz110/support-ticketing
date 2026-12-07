@@ -66,6 +66,16 @@ export const ROLE_LABELS = {
   Auditor: 'بازرس',
 }
 
+export const ROLE_DESCRIPTIONS = {
+  SystemAdministrator: 'دسترسی کامل به تنظیمات سامانه، کاربران، نقش‌ها و داده‌های پایه',
+  ITManager: 'مدیریت درخواست‌ها، تیم‌ها، جایگاه‌ها، تخصص‌ها و گزارش‌های مدیریتی',
+  ITSupervisor: 'سرپرستی وظایف، تخصیص کار و تأیید گزارش کارکرد',
+  ITExpert: 'انجام وظایف تخصصی و ثبت گزارش کارکرد',
+  Requester: 'ثبت و پیگیری درخواست‌های خدمت',
+  DepartmentManager: 'مشاهده و پیگیری درخواست‌های واحد سازمانی',
+  Auditor: 'مشاهده و بازرسی درخواست‌ها، وظایف و گزارش‌ها',
+}
+
 export function label(map, value) {
   return map[value]?.label ?? String(value ?? '—')
 }

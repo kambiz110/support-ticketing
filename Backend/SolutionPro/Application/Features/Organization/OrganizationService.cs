@@ -137,6 +137,28 @@ public class OrganizationService : IOrganizationService
         };
     }
 
+    public async Task DeleteUnitAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var unit = await _db.OrganizationalUnits.FirstOrDefaultAsync(u => u.Id == id, cancellationToken)
+            ?? throw new NotFoundException("واحد سازمانی", id);
+
+        if (!unit.IsActive)
+        {
+            return;
+        }
+
+        var hasActiveChildren = await _db.OrganizationalUnits
+            .AnyAsync(u => u.ParentId == id && u.IsActive, cancellationToken);
+        if (hasActiveChildren)
+        {
+            throw new DomainException("ابتدا واحدهای فرزند را غیرفعال یا منتقل کنید.");
+        }
+
+        // Units are referenced by users and positions; retain the row and deactivate it.
+        unit.IsActive = false;
+        await _db.SaveChangesAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlyList<SkillDto>> GetSkillsAsync(bool includeInactive, CancellationToken cancellationToken) =>
         await _db.Skills
             .AsNoTracking()
@@ -200,6 +222,21 @@ public class OrganizationService : IOrganizationService
             Description = skill.Description,
             IsActive = skill.IsActive
         };
+    }
+
+    public async Task DeleteSkillAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var skill = await _db.Skills.FirstOrDefaultAsync(s => s.Id == id, cancellationToken)
+            ?? throw new NotFoundException("تخصص", id);
+
+        if (!skill.IsActive)
+        {
+            return;
+        }
+
+        // User and team skill links keep their history; the skill itself is deactivated.
+        skill.IsActive = false;
+        await _db.SaveChangesAsync(cancellationToken);
     }
 
     private static void ValidateUnit(SaveOrganizationalUnitRequest request)

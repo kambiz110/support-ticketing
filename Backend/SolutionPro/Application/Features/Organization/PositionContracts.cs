@@ -21,4 +21,6 @@ public interface IPositionService
     Task<IReadOnlyList<PositionDto>> GetPositionsAsync(bool includeInactive, CancellationToken cancellationToken);
     Task<PositionDto> CreatePositionAsync(SavePositionRequest request, CancellationToken cancellationToken);
     Task<PositionDto> UpdatePositionAsync(Guid id, SavePositionRequest request, CancellationToken cancellationToken);
+
+    Task DeletePositionAsync(Guid id, CancellationToken cancellationToken);
 }

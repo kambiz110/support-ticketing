@@ -150,6 +150,21 @@ public class TeamService : ITeamService
         return await GetTeamAsync(team.Id, cancellationToken);
     }
 
+    public async Task DeleteTeamAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var team = await _db.Teams.FirstOrDefaultAsync(t => t.Id == id, cancellationToken)
+            ?? throw new NotFoundException("گروه تخصصی", id);
+
+        if (!team.IsActive)
+        {
+            return;
+        }
+
+        // Requests and tasks can reference the team, so deletion is a soft deactivation.
+        team.IsActive = false;
+        await _db.SaveChangesAsync(cancellationToken);
+    }
+
     public async Task<TeamMemberDto> AddMemberAsync(
         Guid teamId,
         AddTeamMemberRequest request,
@@ -160,24 +175,25 @@ public class TeamService : ITeamService
 
         var user = await _users.GetByIdAsync(request.UserId, cancellationToken);
 
-        var alreadyMember = await _db.TeamMembers
-            .AnyAsync(m => m.TeamId == teamId && m.UserId == request.UserId && m.IsActive, cancellationToken);
+        var existing = await _db.TeamMembers
+            .FirstOrDefaultAsync(m => m.TeamId == teamId && m.UserId == request.UserId, cancellationToken);
 
-        if (alreadyMember)
+        if (existing is { IsActive: true })
         {
             throw new DomainException("این کاربر از قبل عضو گروه است.");
         }
 
-        var member = new TeamMember
-        {
-            TeamId = team.Id,
-            UserId = request.UserId,
-            IsLeader = request.IsLeader,
-            JoinedAt = _timeProvider.GetUtcNow().UtcDateTime,
-            IsActive = true
-        };
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        var member = existing ?? new TeamMember { TeamId = team.Id, UserId = request.UserId };
+        member.IsLeader = request.IsLeader;
+        member.JoinedAt = now;
+        member.IsActive = true;
 
-        _db.TeamMembers.Add(member);
+        if (existing is null)
+        {
+            _db.TeamMembers.Add(member);
+        }
+
         await _db.SaveChangesAsync(cancellationToken);
 
         return new TeamMemberDto

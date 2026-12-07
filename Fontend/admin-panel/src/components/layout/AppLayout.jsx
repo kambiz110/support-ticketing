@@ -38,6 +38,7 @@ const NAV = [
   { to: '/skills', label: 'مهارت‌ها', icon: 'users', roles: ['SystemAdministrator', 'ITManager'] },
   { to: '/teams', label: 'تیم‌ها', icon: 'users', roles: ['SystemAdministrator', 'ITManager'] },
   { to: '/users', label: 'کاربران', icon: 'users', roles: ['SystemAdministrator', 'ITManager'] },
+  { to: '/roles', label: 'نقش‌ها و دسترسی', icon: 'users', roles: ['SystemAdministrator'] },
 ]
 
 export default function AppLayout() {

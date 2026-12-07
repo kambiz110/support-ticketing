@@ -68,7 +68,8 @@ public class UserSkillService : IUserSkillService
         var result = await _db.UserSkills
             .AsNoTracking()
             .Include(us => us.Skill)
-            .FirstOrDefaultAsync(us => us.Id == userSkill.Id, cancellationToken);
+            .FirstOrDefaultAsync(us => us.Id == userSkill.Id, cancellationToken)
+            ?? throw new NotFoundException("مهارت کاربر", userSkill.Id);
 
         return new UserSkillDto
         {
@@ -98,7 +99,8 @@ public class UserSkillService : IUserSkillService
         var result = await _db.UserSkills
             .AsNoTracking()
             .Include(us => us.Skill)
-            .FirstOrDefaultAsync(us => us.Id == userSkill.Id, cancellationToken);
+            .FirstOrDefaultAsync(us => us.Id == userSkill.Id, cancellationToken)
+            ?? throw new NotFoundException("مهارت کاربر", userSkill.Id);
 
         return new UserSkillDto
         {
