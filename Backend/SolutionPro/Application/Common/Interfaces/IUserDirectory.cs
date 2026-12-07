@@ -31,7 +31,7 @@ public sealed record CreateUserRequest
     public string Password { get; init; } = string.Empty;
     public Guid? OrganizationalUnitId { get; init; }
     public Guid? PositionId { get; init; }
-    public IReadOnlyList<string> Roles { get; init; } = Array.Empty<string>();
+    public List<string> Roles { get; init; } = new();
 }
 
 public sealed record UpdateUserRequest
@@ -41,7 +41,7 @@ public sealed record UpdateUserRequest
     public Guid? OrganizationalUnitId { get; init; }
     public Guid? PositionId { get; init; }
     public bool IsActive { get; init; } = true;
-    public IReadOnlyList<string> Roles { get; init; } = Array.Empty<string>();
+    public List<string> Roles { get; init; } = new();
 }
 
 public sealed record RoleDto

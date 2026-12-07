@@ -34,14 +34,14 @@ public class UsersController : ControllerBase
 
     [HttpPost]
     [Authorize(Roles = AppRoles.SystemAdministrator)]
-    public async Task<ActionResult<object>> Create(CreateUserRequest request, CancellationToken cancellationToken)
+    public async Task<ActionResult<object>> Create([FromBody] CreateUserRequest request, CancellationToken cancellationToken)
     {
         var id = await _users.CreateAsync(request, cancellationToken);
         return CreatedAtAction(nameof(GetById), new { id }, new { id });
     }
 
     [HttpPut("{id:guid}")]
-    public async Task<IActionResult> Update(Guid id, UpdateUserRequest request, CancellationToken cancellationToken)
+    public async Task<IActionResult> Update(Guid id, [FromBody] UpdateUserRequest request, CancellationToken cancellationToken)
     {
         if (_currentUser.UserId == id && !request.IsActive)
         {
