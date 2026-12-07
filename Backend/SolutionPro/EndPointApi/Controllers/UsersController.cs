@@ -43,22 +43,22 @@ public class UsersController : ControllerBase
     [HttpPut("{id:guid}")]
     public async Task<IActionResult> Update(Guid id, UpdateUserRequest request, CancellationToken cancellationToken)
     {
-        if (!request.IsActive)
+        if (_currentUser.UserId == id && !request.IsActive)
         {
-            if (!_currentUser.IsInRole(AppRoles.SystemAdministrator))
-            {
-                throw new ForbiddenAccessException("غیرفعال‌سازی کاربران فقط توسط مدیر سامانه مجاز است.");
-            }
-
-            if (_currentUser.UserId == id)
-            {
-                throw new DomainException("حساب کاربری خودتان را نمی‌توانید غیرفعال کنید.");
-            }
+            throw new DomainException("حساب کاربری خودتان را نمی‌توانید غیرفعال کنید.");
         }
 
         if (!_currentUser.IsInRole(AppRoles.SystemAdministrator))
         {
             var existing = await _users.GetByIdAsync(id, cancellationToken);
+
+            // Only a real deactivation needs the administrator role. An account that is already
+            // inactive must stay editable, otherwise every save on it was rejected with 403.
+            if (existing.IsActive && !request.IsActive)
+            {
+                throw new ForbiddenAccessException("غیرفعال‌سازی کاربران فقط توسط مدیر سامانه مجاز است.");
+            }
+
             var requestedRoles = request.Roles.Distinct().OrderBy(r => r).ToArray();
             var currentRoles = existing.Roles.Distinct().OrderBy(r => r).ToArray();
 

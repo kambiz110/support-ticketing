@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { label, tone } from '../lib/statusMaps'
+import { Icon } from './icons'
 
 export function Badge({ map, value }) {
   return <span className={`badge badge-${tone(map, value)}`}>{label(map, value)}</span>
@@ -29,10 +30,13 @@ export function Stat({ label: text, value, note }) {
   )
 }
 
-export function Field({ label: text, hint, children }) {
+export function Field({ label: text, hint, icon, children }) {
   return (
     <div className="field">
-      <label>{text}</label>
+      <label>
+        {icon ? <Icon name={icon} size={15} className="field-icon" /> : null}
+        {text}
+      </label>
       {children}
       {hint ? <span className="small muted">{hint}</span> : null}
     </div>
@@ -57,7 +61,8 @@ export function ErrorAlert({ error }) {
   const detail = error?.data?.detail || error?.data?.title || 'خطا در ارتباط با سرور'
   return (
     <div className="alert alert-error" role="alert">
-      {detail}
+      <Icon name="alert" size={18} />
+      <span>{detail}</span>
     </div>
   )
 }
@@ -65,12 +70,13 @@ export function ErrorAlert({ error }) {
 export function InfoAlert({ children }) {
   return (
     <div className="alert alert-info" role="status">
-      {children}
+      <Icon name="info" size={18} />
+      <span>{children}</span>
     </div>
   )
 }
 
-export function Modal({ title, onClose, children }) {
+export function Modal({ title, subtitle, icon, size, onClose, children }) {
   const dialogRef = useRef(null)
 
   // Escape closes the dialog and focus moves into it, so keyboard users are never trapped behind the scrim.
@@ -86,21 +92,43 @@ export function Modal({ title, onClose, children }) {
   return (
     <div className="modal-backdrop" role="presentation" onClick={onClose}>
       <div
-        className="modal"
+        className={`modal${size === 'lg' ? ' modal-lg' : ''}`}
         role="dialog"
         aria-modal="true"
         aria-label={title}
         ref={dialogRef}
         onClick={(event) => event.stopPropagation()}
       >
-        <div className="card-head">
-          <h2>{title}</h2>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
-            بستن
+        <div className="modal-head">
+          {icon ? (
+            <span className="modal-icon" aria-hidden="true">
+              <Icon name={icon} size={22} />
+            </span>
+          ) : null}
+          <div className="modal-head-text">
+            <h2>{title}</h2>
+            {subtitle ? <p className="small muted">{subtitle}</p> : null}
+          </div>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="بستن" title="بستن">
+            <Icon name="close" size={18} />
           </button>
         </div>
         {children}
       </div>
+    </div>
+  )
+}
+
+export function Snackbar({ message, tone: kind = 'success', onClose }) {
+  if (!message) return null
+
+  return (
+    <div className={`snackbar snackbar-${kind}`} role="status">
+      <Icon name={kind === 'error' ? 'alert' : 'check'} size={18} />
+      <span>{message}</span>
+      <button type="button" className="icon-btn" onClick={onClose} aria-label="بستن پیام" title="بستن">
+        <Icon name="close" size={15} />
+      </button>
     </div>
   )
 }

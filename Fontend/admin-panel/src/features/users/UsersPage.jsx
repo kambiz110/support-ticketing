@@ -11,8 +11,10 @@ import {
   useGetPositionsQuery,
 } from '../../app/api'
 import { selectRoles } from '../auth/authSlice'
-import { Card, Modal, Field, Pagination } from '../../components/ui'
+import { Card, Modal, Field, Pagination, Snackbar } from '../../components/ui'
 import { MultiSelect } from '../../components/MultiSelect'
+import { Icon } from '../../components/icons'
+import { initialsOf } from '../../lib/format'
 import { AppRoles, ROLE_LABELS } from '../../lib/statusMaps'
 
 function flattenUnits(nodes, result = []) {
@@ -38,6 +40,7 @@ export default function UsersPage() {
   const [editing, setEditing] = useState(null)
   const [formError, setFormError] = useState('')
   const [saving, setSaving] = useState(false)
+  const [toast, setToast] = useState(null)
 
   const { data, isLoading, refetch } = useGetUsersQuery({
     isActive: includeInactive ? undefined : true,
@@ -71,16 +74,20 @@ export default function UsersPage() {
         if (newPassword) {
           await resetPassword.mutate({ id: editing.id, newPassword }).unwrap()
         }
+        setToast({ message: 'تغییرات کاربر ذخیره شد.', tone: 'success' })
       } else {
         await create.mutate(request).unwrap()
+        setToast({ message: 'کاربر جدید ایجاد شد.', tone: 'success' })
       }
       setModalOpen(false)
       setEditing(null)
-      refetch()
     } catch (err) {
       setFormError(err?.data?.detail ?? 'ذخیره تغییرات انجام نشد.')
     } finally {
       setSaving(false)
+      // Refresh even after a partial failure (e.g. the password reset was rejected after the
+      // profile update was saved), so the list never keeps showing stale values.
+      refetch()
     }
   }
 
@@ -96,85 +103,113 @@ export default function UsersPage() {
   }
   const handleDelete = async (user) => {
     if (!confirm(`حساب «${user.fullName}» غیرفعال شود؟`)) return
-    await remove.mutate(user.id)
+    try {
+      await remove.mutate(user.id).unwrap()
+      setToast({ message: 'حساب کاربر غیرفعال شد.', tone: 'success' })
+    } catch (err) {
+      setToast({ message: err?.data?.detail ?? 'غیرفعال‌سازی انجام نشد.', tone: 'error' })
+    }
     refetch()
   }
 
   return (
     <div className="grid">
-      <Card
-        title="کاربران سامانه"
-        action={<button className="btn" onClick={openCreate}>ایجاد کاربر</button>}
-      >
-        <div className="row" style={{ marginBottom: 16, flexWrap: 'wrap' }}>
-          <div className="field" style={{ marginBottom: 0 }}>
-            <label>جستجو</label>
+      <div className="page-head">
+        <div>
+          <h1>کاربران سامانه</h1>
+          <p className="subtitle">مدیریت حساب‌ها، نقش‌ها، واحد سازمانی و وضعیت دسترسی کاربران.</p>
+        </div>
+        <button className="btn" onClick={openCreate}>
+          <Icon name="plus" size={18} />
+          ایجاد کاربر
+        </button>
+      </div>
+
+      <Card>
+        <div className="toolbar">
+          <div className="search-field">
+            <Icon name="search" size={18} />
             <input
               value={search}
               onChange={(e) => { setSearch(e.target.value); setPage(1) }}
-              placeholder="نام، نام کاربری"
+              placeholder="جستجو در نام و نام کاربری…"
+              aria-label="جستجو در کاربران"
             />
           </div>
-          <div className="field" style={{ marginBottom: 0 }}>
-            <label>نقش</label>
-            <select
-              value={roleFilter}
-              onChange={(e) => { setRoleFilter(e.target.value); setPage(1) }}
-            >
-              <option value="">همه نقش‌ها</option>
-              {AppRoles.All.map((r) => (
-                <option key={r} value={r}>{ROLE_LABELS[r] ?? r}</option>
-              ))}
-            </select>
-          </div>
-          <div className="field" style={{ marginBottom: 0 }}>
-            <label>واحد سازمانی</label>
-            <select
-              value={unitFilter}
-              onChange={(e) => { setUnitFilter(e.target.value); setPage(1) }}
-            >
-              <option value="">همه واحدها</option>
-              {units.map((u) => (
-                <option key={u.id} value={u.id}>{u.name}</option>
-              ))}
-            </select>
-          </div>
-          <div className="field" style={{ marginBottom: 0 }}>
-            <label>وضعیت</label>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <input
-                type="checkbox"
-                checked={includeInactive}
-                onChange={(e) => { setIncludeInactive(e.target.checked); setPage(1) }}
-              />
-              نمایش غیرفعال‌ها
-            </label>
-          </div>
+          <select
+            value={roleFilter}
+            onChange={(e) => { setRoleFilter(e.target.value); setPage(1) }}
+            aria-label="فیلتر نقش"
+          >
+            <option value="">همه نقش‌ها</option>
+            {AppRoles.All.map((r) => (
+              <option key={r} value={r}>{ROLE_LABELS[r] ?? r}</option>
+            ))}
+          </select>
+          <select
+            value={unitFilter}
+            onChange={(e) => { setUnitFilter(e.target.value); setPage(1) }}
+            aria-label="فیلتر واحد سازمانی"
+          >
+            <option value="">همه واحدها</option>
+            {units.map((u) => (
+              <option key={u.id} value={u.id}>{u.name}</option>
+            ))}
+          </select>
+          <label className="switch">
+            <input
+              type="checkbox"
+              checked={includeInactive}
+              onChange={(e) => { setIncludeInactive(e.target.checked); setPage(1) }}
+            />
+            <span className="switch-track" aria-hidden="true" />
+            نمایش غیرفعال‌ها
+          </label>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => refetch()}
+            title="به‌روزرسانی فهرست"
+            aria-label="به‌روزرسانی فهرست"
+          >
+            <Icon name="refresh" size={18} />
+          </button>
         </div>
 
         <div className="table-wrap">
           <table className="data">
             <thead>
               <tr>
-                <th>نام کاربری</th>
-                <th>نام کامل</th>
+                <th>کاربر</th>
                 <th>واحد سازمانی</th>
                 <th>نقش‌ها</th>
                 <th>جایگاه</th>
                 <th>وضعیت</th>
-                <th>عملیات</th>
+                <th style={{ textAlign: 'end' }}>عملیات</th>
               </tr>
             </thead>
             <tbody>
               {isLoading ? (
-                <tr><td colSpan="7" className="muted">در حال بارگذاری…</td></tr>
+                <tr><td colSpan="6" className="muted">در حال بارگذاری…</td></tr>
               ) : data?.items?.length === 0 ? (
-                <tr><td colSpan="7" className="muted">کاری برای نمایش وجود ندارد.</td></tr>
+                <tr><td colSpan="6" className="muted">کاری برای نمایش وجود ندارد.</td></tr>
               ) : data?.items?.map((u) => (
                 <tr key={u.id}>
-                  <td><code className="small">{u.userName}</code></td>
-                  <td>{u.fullName}</td>
-                  <td className="muted">{u.organizationalUnitName ?? '—'}</td>
+                  <td>
+                    <div className="user-cell">
+                      <span className="avatar avatar-sm" aria-hidden="true">{initialsOf(u.fullName)}</span>
+                      <div>
+                        <div className="user-cell-name">{u.fullName}</div>
+                        <div className="small muted" dir="ltr">{u.userName}</div>
+                      </div>
+                    </div>
+                  </td>
+                  <td>
+                    <span className="chip">
+                      <Icon name="building" size={15} />
+                      {u.organizationalUnitName ?? 'بدون واحد'}
+                    </span>
+                  </td>
                   <td>
                     {u.roles?.length === 0 ? (
                       <span className="muted">بدون نقش</span>
@@ -186,18 +221,39 @@ export default function UsersPage() {
                       </div>
                     )}
                   </td>
-                  <td className="muted">{u.positionName ?? '—'}</td>
+                  <td>
+                    <span className="chip">
+                      <Icon name="briefcase" size={15} />
+                      {u.positionName ?? 'بدون جایگاه'}
+                    </span>
+                  </td>
                   <td>
                     <span className={`badge badge-${u.isActive ? 'success' : 'warning'}`}>
                       {u.isActive ? 'فعال' : 'غیرفعال'}
                     </span>
                   </td>
                   <td>
-                    <div className="row" style={{ gap: 4 }}>
-                      <Link className="btn btn-ghost btn-sm" to={`/users/${u.id}`}>جزئیات</Link>
-                      <button className="btn btn-ghost btn-sm" onClick={() => openEdit(u)}>ویرایش</button>
+                    <div className="table-actions">
+                      <Link className="icon-btn icon-btn-sm" to={`/users/${u.id}`} title="جزئیات" aria-label={`جزئیات ${u.fullName}`}>
+                        <Icon name="eye" size={17} />
+                      </Link>
+                      <button
+                        className="icon-btn icon-btn-sm"
+                        onClick={() => openEdit(u)}
+                        title="ویرایش"
+                        aria-label={`ویرایش ${u.fullName}`}
+                      >
+                        <Icon name="edit" size={17} />
+                      </button>
                       {canDelete && u.isActive && (
-                        <button className="btn btn-danger btn-sm" onClick={() => handleDelete(u)}>حذف</button>
+                        <button
+                          className="icon-btn icon-btn-sm icon-btn-danger"
+                          onClick={() => handleDelete(u)}
+                          title="غیرفعال‌سازی حساب"
+                          aria-label={`غیرفعال‌سازی ${u.fullName}`}
+                        >
+                          <Icon name="trash" size={17} />
+                        </button>
                       )}
                     </div>
                   </td>
@@ -218,6 +274,9 @@ export default function UsersPage() {
       {modalOpen && (
         <Modal
           title={editing ? 'ویرایش کاربر' : 'ایجاد کاربر'}
+          subtitle={editing ? `حساب «${editing.fullName}» را ویرایش می‌کنید.` : 'یک حساب کاربری جدید بسازید.'}
+          icon={editing ? 'edit' : 'user'}
+          size="lg"
           onClose={() => setModalOpen(false)}
         >
           <SaveForm
@@ -234,6 +293,12 @@ export default function UsersPage() {
           />
         </Modal>
       )}
+
+      <Snackbar
+        message={toast?.message}
+        tone={toast?.tone}
+        onClose={() => setToast(null)}
+      />
     </div>
   )
 }
@@ -276,93 +341,134 @@ function SaveForm({ editing, units, positions, roles, canManageRoles, error, sav
 
   return (
     <form onSubmit={submit}>
-      {error ? <div className="alert alert-error" style={{ marginBottom: 14 }}>{error}</div> : null}
+      {error ? (
+        <div className="alert alert-error" role="alert" style={{ marginBottom: 16 }}>
+          <Icon name="alert" size={18} />
+          <span>{error}</span>
+        </div>
+      ) : null}
 
-      <div className="row" style={{ marginBottom: 16 }}>
-        {isCreate && (
-          <>
-            <Field label="نام کاربری" hint="الزامی">
-              <input value={userName} onChange={(e) => setUserName(e.target.value)} required />
+      <section className="form-section">
+        <div className="form-section-head">
+          <span className="form-section-icon" aria-hidden="true"><Icon name="badge" size={18} /></span>
+          <div>
+            <h3>اطلاعات حساب</h3>
+            <p className="small muted">نام کاربر و راه تماس او.</p>
+          </div>
+        </div>
+        <div className="form-grid">
+          {isCreate ? (
+            <Field label="نام کاربری" icon="user" hint="الزامی؛ پس از ایجاد قابل تغییر نیست.">
+              <input
+                value={userName}
+                onChange={(e) => setUserName(e.target.value)}
+                autoComplete="off"
+                dir="ltr"
+                required
+              />
             </Field>
-            <Field label="رمز عبور" hint="الزامی (حداقل ۸ کاراکتر)">
+          ) : (
+            <Field label="نام کاربری" icon="user" hint="نام کاربری پس از ایجاد تغییر نمی‌کند.">
+              <input value={editing?.userName ?? ''} dir="ltr" disabled />
+            </Field>
+          )}
+          <Field label="نام کامل" icon="badge" hint="الزامی">
+            <input value={fullName} onChange={(e) => setFullName(e.target.value)} required />
+          </Field>
+          <Field label="نشانی ایمیل" icon="mail" hint="اختیاری">
+            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} dir="ltr" />
+          </Field>
+          {isCreate ? (
+            <Field label="رمز عبور" icon="lock" hint="حداقل ۸ کاراکتر، شامل حرف بزرگ، حرف کوچک و رقم.">
               <input
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
+                autoComplete="new-password"
                 required
               />
             </Field>
-          </>
-        )}
-        {!isCreate && (
-          <Field label="نام کاربری" hint="نام کاربری پس از ایجاد تغییر نمی‌کند.">
-            <input value={editing?.userName ?? ''} disabled />
-          </Field>
-        )}
-        <Field label="نام کامل" hint="الزامی">
-          <input value={fullName} onChange={(e) => setFullName(e.target.value)} required />
-        </Field>
-        <Field label="نشانی ایمیل" hint="اختیاری">
-          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-        </Field>
-      </div>
-
-      {canManageRoles ? (
-        <MultiSelect
-          label="نقش‌ها و سطح دسترسی"
-          options={roles}
-          value={selectedRoles}
-          onChange={setSelectedRoles}
-          hint="دسترسی‌های سامانه از طریق نقش‌های انتخاب‌شده اعمال می‌شود."
-        />
-      ) : (
-        <div className="field">
-          <label>نقش‌ها و سطح دسترسی</label>
-          <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-            {selectedRoles.length === 0 ? (
-              <span className="muted">بدون نقش</span>
-            ) : selectedRoles.map((role) => (
-              <span key={role} className="badge badge-info">{ROLE_LABELS[role] ?? role}</span>
-            ))}
-          </div>
-          <span className="small muted">تغییر نقش‌ها فقط توسط مدیر سامانه مجاز است.</span>
+          ) : (
+            <Field label="بازنشانی رمز عبور" icon="key" hint="اختیاری؛ با پر کردن این فیلد رمز کاربر جایگزین می‌شود.">
+              <input
+                type="password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                autoComplete="new-password"
+                disabled={!canManageRoles}
+              />
+            </Field>
+          )}
         </div>
-      )}
+      </section>
 
-      {!isCreate && canManageRoles ? (
-        <Field
-          label="بازنشانی رمز عبور"
-          hint="اختیاری؛ اگر پر شود رمز عبور کاربر با این مقدار جایگزین می‌شود (حداقل ۸ کاراکتر)."
-        >
-          <input
-            type="password"
-            value={newPassword}
-            onChange={(e) => setNewPassword(e.target.value)}
-            autoComplete="new-password"
+      <section className="form-section">
+        <div className="form-section-head">
+          <span className="form-section-icon" aria-hidden="true"><Icon name="building" size={18} /></span>
+          <div>
+            <h3>سازمان و جایگاه</h3>
+            <p className="small muted">واحد سازمانی و جایگاه شغلی کاربر در اداره.</p>
+          </div>
+        </div>
+        <div className="form-grid">
+          <Field label="واحد سازمانی" icon="building" hint="اختیاری">
+            <select value={unitId} onChange={(e) => setUnitId(e.target.value)}>
+              <option value="">— بدون واحد</option>
+              {units.map((u) => (
+                <option key={u.id} value={u.id}>{u.label}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label="جایگاه شغلی" icon="briefcase" hint="اختیاری">
+            <select value={positionId} onChange={(e) => setPositionId(e.target.value)}>
+              <option value="">— بدون جایگاه</option>
+              {positions.map((p) => (
+                <option key={p.id} value={p.id}>{p.label}</option>
+              ))}
+            </select>
+          </Field>
+        </div>
+      </section>
+
+      <section className="form-section">
+        <div className="form-section-head">
+          <span className="form-section-icon" aria-hidden="true"><Icon name="shield" size={18} /></span>
+          <div>
+            <h3>نقش‌ها و دسترسی</h3>
+            <p className="small muted">دسترسی‌های سامانه از طریق نقش‌های انتخاب‌شده اعمال می‌شود.</p>
+          </div>
+        </div>
+        {canManageRoles ? (
+          <MultiSelect
+            label="نقش‌ها"
+            options={roles}
+            value={selectedRoles}
+            onChange={setSelectedRoles}
           />
-        </Field>
-      ) : null}
+        ) : (
+          <div className="field">
+            <label><Icon name="shield" size={15} className="field-icon" />نقش‌ها</label>
+            <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+              {selectedRoles.length === 0 ? (
+                <span className="muted">بدون نقش</span>
+              ) : selectedRoles.map((role) => (
+                <span key={role} className="badge badge-info">{ROLE_LABELS[role] ?? role}</span>
+              ))}
+            </div>
+            <span className="small muted">تغییر نقش‌ها فقط توسط مدیر سامانه مجاز است.</span>
+          </div>
+        )}
+      </section>
 
-      <Field label="واحد سازمانی" hint="اختیاری">
-        <select value={unitId} onChange={(e) => setUnitId(e.target.value)}>
-          <option value="">— بدون واحد</option>
-          {units.map((u) => (
-            <option key={u.id} value={u.id}>{u.label}</option>
-          ))}
-        </select>
-      </Field>
-      <Field label="جایگاه شغلی" hint="اختیاری">
-        <select value={positionId} onChange={(e) => setPositionId(e.target.value)}>
-          <option value="">— بدون جایگاه</option>
-          {positions.map((p) => (
-            <option key={p.id} value={p.id}>{p.label}</option>
-          ))}
-        </select>
-      </Field>
-
-      <div className="row" style={{ justifyContent: 'space-between', marginTop: 16 }}>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} />
+      <div className="modal-actions">
+        <label className="switch" title="حساب غیرفعال نمی‌تواند وارد سامانه شود.">
+          <input
+            type="checkbox"
+            checked={isActive}
+            onChange={(e) => setIsActive(e.target.checked)}
+            disabled={!canManageRoles}
+          />
+          <span className="switch-track" aria-hidden="true" />
           حساب فعال
         </label>
         <div className="row">

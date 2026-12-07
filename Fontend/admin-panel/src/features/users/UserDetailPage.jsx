@@ -8,12 +8,18 @@ import {
   useRemoveUserSkillMutation,
   useGetSkillsQuery,
 } from '../../app/api'
-import { Card, Modal, Field } from '../../components/ui'
+import { Card, Modal, Field, InfoAlert, Snackbar } from '../../components/ui'
+import { Icon } from '../../components/icons'
+import { initialsOf } from '../../lib/format'
 import { ROLE_LABELS } from '../../lib/statusMaps'
 
 export default function UserDetailPage() {
   const { id } = useParams()
   const [modalOpen, setModalOpen] = useState(false)
+  const [assignError, setAssignError] = useState('')
+  const [skillError, setSkillError] = useState('')
+  const [busySkill, setBusySkill] = useState(null)
+  const [toast, setToast] = useState(null)
 
   const { data: user, isLoading: userLoading } = useGetUserQuery(id)
   const { data: skills } = useGetSkillsQuery()
@@ -30,150 +36,221 @@ export default function UserDetailPage() {
     .filter((s) => !assignedSkills.some((us) => us.skillId === s.id))
     .map((s) => ({ id: s.id, label: s.name }))
 
+  // Without unwrap(), a rejected request was silent and the list simply kept its old values.
   const handleAssign = async (request) => {
-    await assign.mutate({ userId: id, ...request })
-    setModalOpen(false)
-    refetch()
+    setAssignError('')
+    try {
+      await assign.mutate({ userId: id, ...request }).unwrap()
+      setModalOpen(false)
+      setToast({ message: 'مهارت به کاربر افزوده شد.', tone: 'success' })
+      refetch()
+    } catch (err) {
+      setAssignError(err?.data?.detail ?? 'افزودن مهارت انجام نشد.')
+    }
   }
 
   const handleUpdateLevel = async (skillId, level) => {
-    await updateLevel.mutate({ userId: id, skillId, level })
-    refetch()
+    setSkillError('')
+    setBusySkill(skillId)
+    try {
+      await updateLevel.mutate({ userId: id, skillId, level }).unwrap()
+      refetch()
+    } catch (err) {
+      setSkillError(err?.data?.detail ?? 'تغییر سطح مهارت انجام نشد.')
+    } finally {
+      setBusySkill(null)
+    }
   }
 
   const handleRemove = async (skillId) => {
     if (!confirm('این مهارت از کاربر حذف شود؟')) return
-    await remove.mutate({ userId: id, skillId })
-    refetch()
+    setSkillError('')
+    setBusySkill(skillId)
+    try {
+      await remove.mutate({ userId: id, skillId }).unwrap()
+      setToast({ message: 'مهارت از کاربر حذف شد.', tone: 'success' })
+      refetch()
+    } catch (err) {
+      setSkillError(err?.data?.detail ?? 'حذف مهارت انجام نشد.')
+    } finally {
+      setBusySkill(null)
+    }
   }
 
   return (
-    <div className="grid" style={{ gridTemplateColumns: '1fr 360px' }}>
-      <Card title={`${user.fullName} — ${user.userName}`}>
-        <div className="row" style={{ marginBottom: 16, flexWrap: 'wrap' }}>
-          <div>
-            <div className="stat-label">نام کاربری</div>
-            <div className="stat-value" style={{ fontSize: '1rem' }}>{user.userName}</div>
-          </div>
-          <div>
-            <div className="stat-label">واحد سازمانی</div>
-            <div className="small muted">{user.organizationalUnitName ?? '—'}</div>
-          </div>
-          <div>
-            <div className="stat-label">جایگاه شغلی</div>
-            <div className="small muted">{user.positionName ?? '—'}</div>
-          </div>
-          <div>
-            <div className="stat-label">وضعیت</div>
-            <div>
+    <div className="grid">
+      <div className="page-head">
+        <div className="profile">
+          <span className="avatar avatar-lg" aria-hidden="true">{initialsOf(user.fullName)}</span>
+          <div className="profile-meta">
+            <div className="profile-name">{user.fullName}</div>
+            <div className="small muted" dir="ltr">@{user.userName}</div>
+            <div className="profile-chips">
               <span className={`badge badge-${user.isActive ? 'success' : 'warning'}`}>
                 {user.isActive ? 'فعال' : 'غیرفعال'}
               </span>
+              {user.roles?.length === 0 ? (
+                <span className="chip chip-muted"><Icon name="shield" size={15} />بدون نقش</span>
+              ) : (
+                user.roles?.map((role) => (
+                  <span key={role} className="chip chip-tertiary">
+                    <Icon name="shield" size={15} />
+                    {ROLE_LABELS[role] ?? role}
+                  </span>
+                ))
+              )}
             </div>
           </div>
         </div>
+        <Link className="btn btn-ghost" to="/users">
+          <Icon name="back" size={18} />
+          بازگشت به فهرست کاربران
+        </Link>
+      </div>
 
-        <div style={{ marginBottom: 20 }}>
-          <div className="card-head" style={{ marginBottom: 12 }}>
-            <h2>نقش‌ها و دسترسی‌ها</h2>
-            <Link className="btn btn-ghost btn-sm" to="/users">مدیریت در فهرست کاربران</Link>
-          </div>
-          {user.roles?.length === 0 ? (
-            <span className="muted">بدون نقش</span>
-          ) : (
-            <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-              {user.roles?.map((role) => (
-                <span key={role} className="badge badge-info">{ROLE_LABELS[role] ?? role}</span>
-              ))}
+      <div className="detail-layout">
+        <div className="grid">
+          <Card title="مشخصات حساب">
+            <div className="detail-grid">
+              <div className="detail-item">
+                <span className="detail-label"><Icon name="user" size={15} />نام کاربری</span>
+                <span className="detail-value" dir="ltr">{user.userName}</span>
+              </div>
+              <div className="detail-item">
+                <span className="detail-label"><Icon name="mail" size={15} />نشانی ایمیل</span>
+                <span className="detail-value" dir="ltr">{user.email ?? '—'}</span>
+              </div>
+              <div className="detail-item">
+                <span className="detail-label"><Icon name="building" size={15} />واحد سازمانی</span>
+                <span className="detail-value">{user.organizationalUnitName ?? 'بدون واحد'}</span>
+              </div>
+              <div className="detail-item">
+                <span className="detail-label"><Icon name="briefcase" size={15} />جایگاه شغلی</span>
+                <span className="detail-value">{user.positionName ?? 'بدون جایگاه'}</span>
+              </div>
+              <div className="detail-item">
+                <span className="detail-label"><Icon name="check" size={15} />وضعیت حساب</span>
+                <span className="detail-value">{user.isActive ? 'فعال و قابل ورود' : 'غیرفعال'}</span>
+              </div>
+              <div className="detail-item">
+                <span className="detail-label"><Icon name="shield" size={15} />تعداد نقش‌ها</span>
+                <span className="detail-value">{user.roles?.length ?? 0}</span>
+              </div>
             </div>
-          )}
-        </div>
+          </Card>
 
-        <div>
-          <div className="card-head" style={{ marginBottom: 12 }}>
-            <h2>مهارت‌های کاربر</h2>
-            <button className="btn btn-soft btn-sm" onClick={() => setModalOpen(true)}>افزودن مهارت</button>
-          </div>
-          {skillsLoading ? (
-            <div className="muted">در حال بارگذاری…</div>
-          ) : assignedSkills.length === 0 ? (
-            <div className="muted">هیچ مهارتی برای این کاربر ثبت نشده است.</div>
-          ) : (
-            <div className="row" style={{ flexDirection: 'column', gap: 8 }}>
-              {assignedSkills.map((us) => (
-                <div
-                  key={us.id}
-                  className="row"
-                  style={{
-                    alignItems: 'center',
-                    background: 'var(--surface-container-low)',
-                    padding: '10px 12px',
-                    borderRadius: 8,
-                  }}
-                >
-                  <span className="badge badge-info">{us.skillName}</span>
-                  <div className="row" style={{ gap: 6, marginLeft: 8 }}>
-                    {[1, 2, 3, 4, 5].map((lvl) => (
-                      <span
-                        key={lvl}
-                        className={`badge ${us.level >= lvl ? 'success' : 'muted'}`}
-                        style={{ cursor: 'default' }}
+          <Card
+            title="مهارت‌های کاربر"
+            action={
+              <button className="btn btn-soft btn-sm" onClick={() => { setAssignError(''); setModalOpen(true) }}>
+                <Icon name="plus" size={16} />
+                افزودن مهارت
+              </button>
+            }
+          >
+            {skillError ? (
+              <div className="alert alert-error" role="alert" style={{ marginBottom: 12 }}>
+                <Icon name="alert" size={18} />
+                <span>{skillError}</span>
+              </div>
+            ) : null}
+            {skillsLoading ? (
+              <div className="muted">در حال بارگذاری…</div>
+            ) : assignedSkills.length === 0 ? (
+              <div className="empty">هیچ مهارتی برای این کاربر ثبت نشده است.</div>
+            ) : (
+              <div className="grid" style={{ gap: 8 }}>
+                {assignedSkills.map((us) => (
+                  <div key={us.id} className="skill-row">
+                    <span className="skill-row-name">
+                      <Icon name="star" size={16} />
+                      {us.skillName}
+                    </span>
+                    <span className="level-meter" aria-label={`سطح ${us.level} از ۵`}>
+                      {[1, 2, 3, 4, 5].map((lvl) => (
+                        <span key={lvl} className={`level-bar${us.level >= lvl ? ' on' : ''}`} />
+                      ))}
+                    </span>
+                    <span className="level-value">سطح {us.level}</span>
+                    <div className="skill-row-actions">
+                      <button
+                        className="icon-btn icon-btn-sm"
+                        onClick={() => handleUpdateLevel(us.skillId, Math.max(1, us.level - 1))}
+                        disabled={busySkill === us.skillId || us.level <= 1}
+                        title="کاهش سطح"
+                        aria-label={`کاهش سطح ${us.skillName}`}
                       >
-                        ●
-                      </span>
-                    ))}
+                        <Icon name="minus" size={16} />
+                      </button>
+                      <button
+                        className="icon-btn icon-btn-sm"
+                        onClick={() => handleUpdateLevel(us.skillId, Math.min(5, us.level + 1))}
+                        disabled={busySkill === us.skillId || us.level >= 5}
+                        title="افزایش سطح"
+                        aria-label={`افزایش سطح ${us.skillName}`}
+                      >
+                        <Icon name="plus" size={16} />
+                      </button>
+                      <button
+                        className="icon-btn icon-btn-sm icon-btn-danger"
+                        onClick={() => handleRemove(us.skillId)}
+                        disabled={busySkill === us.skillId}
+                        title="حذف مهارت"
+                        aria-label={`حذف مهارت ${us.skillName}`}
+                      >
+                        <Icon name="trash" size={16} />
+                      </button>
+                    </div>
                   </div>
-                  <div className="row" style={{ gap: 4 }}>
-                    <button
-                      className="btn btn-ghost btn-sm"
-                      onClick={() => handleUpdateLevel(us.skillId, Math.max(1, us.level - 1))}
-                    >
-                      −
-                    </button>
-                    <span className="small">{us.level}</span>
-                    <button
-                      className="btn btn-ghost btn-sm"
-                      onClick={() => handleUpdateLevel(us.skillId, Math.min(5, us.level + 1))}
-                    >
-                      +
-                    </button>
-                    <button className="btn btn-danger btn-sm" onClick={() => handleRemove(us.skillId)}>حذف</button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+                ))}
+              </div>
+            )}
+          </Card>
         </div>
-      </Card>
 
-      <div className="card">
-        <div className="card-head"><h2>مشاهده کاربر</h2></div>
-        <div className="stat-label">نام کاربری</div>
-        <div>{user.userName}</div>
-        <div className="stat-label" style={{ marginTop: 12 }}>نام کامل</div>
-        <div>{user.fullName}</div>
-        <div className="stat-label" style={{ marginTop: 12 }}>ایمیل</div>
-        <div>{user.email ?? '—'}</div>
-        <div className="stat-label" style={{ marginTop: 12 }}>واحد سازمانی</div>
-        <div>{user.organizationalUnitName ?? '—'}</div>
-        <div className="stat-label" style={{ marginTop: 12 }}>جایگاه شغلی</div>
-        <div>{user.positionName ?? '—'}</div>
+        <div className="grid">
+          <Card title="در یک نگاه">
+            <div className="grid" style={{ gap: 12 }}>
+              <div className="stat" style={{ boxShadow: 'none', background: 'var(--surface-container-low)' }}>
+                <div className="stat-label">نقش‌های فعال</div>
+                <div className="stat-value">{user.roles?.length ?? 0}</div>
+              </div>
+              <div className="stat" style={{ boxShadow: 'none', background: 'var(--surface-container-low)' }}>
+                <div className="stat-label">مهارت‌های ثبت‌شده</div>
+                <div className="stat-value">{assignedSkills.length}</div>
+              </div>
+            </div>
+          </Card>
+
+          <InfoAlert>
+            سطح مهارت هر کارشناس از ۱ تا ۵ ثبت می‌شود و در انتخاب کارشناس برای ارجاع درخواست‌ها به کار می‌رود.
+          </InfoAlert>
+        </div>
       </div>
 
       {modalOpen && (
-        <Modal title="افزودن مهارت به کاربر" onClose={() => setModalOpen(false)}>
+        <Modal
+          title="افزودن مهارت به کاربر"
+          subtitle={`مهارت جدید برای «${user.fullName}» ثبت می‌شود.`}
+          icon="star"
+          onClose={() => setModalOpen(false)}
+        >
           <AssignForm
             skills={availableSkills}
+            error={assignError}
+            saving={assign.isLoading}
             onSave={handleAssign}
             onCancel={() => setModalOpen(false)}
           />
         </Modal>
       )}
+
+      <Snackbar message={toast?.message} tone={toast?.tone} onClose={() => setToast(null)} />
     </div>
   )
 }
 
-function AssignForm({ skills, onSave, onCancel }) {
+function AssignForm({ skills, error, saving, onSave, onCancel }) {
   const [skillId, setSkillId] = useState('')
   const [level, setLevel] = useState(1)
 
@@ -186,7 +263,14 @@ function AssignForm({ skills, onSave, onCancel }) {
 
   return (
     <form onSubmit={submit}>
-      <Field label="تخصص" hint="الزامی">
+      {error ? (
+        <div className="alert alert-error" role="alert" style={{ marginBottom: 14 }}>
+          <Icon name="alert" size={18} />
+          <span>{error}</span>
+        </div>
+      ) : null}
+
+      <Field label="تخصص" icon="star" hint="الزامی">
         <select value={skillId} onChange={(e) => setSkillId(e.target.value)} required>
           <option value="">— انتخاب تخصص</option>
           {skills.map((s) => (
@@ -194,7 +278,8 @@ function AssignForm({ skills, onSave, onCancel }) {
           ))}
         </select>
       </Field>
-      <Field label="سطح تسلط">
+
+      <Field label="سطح تسلط" icon="star" hint="۱ = مقدماتی، ۵ = خبره">
         <div className="row" style={{ gap: 6 }}>
           {[1, 2, 3, 4, 5].map((lvl) => (
             <button
@@ -208,9 +293,15 @@ function AssignForm({ skills, onSave, onCancel }) {
           ))}
         </div>
       </Field>
-      <div className="row" style={{ justifyContent: 'space-between', marginTop: 16 }}>
-        <button type="button" className="btn btn-ghost" onClick={onCancel}>انصراف</button>
-        <button type="submit" className="btn" disabled={invalid}>افزودن</button>
+
+      <div className="modal-actions">
+        <span className="small muted">سطح انتخاب‌شده: {level}</span>
+        <div className="row">
+          <button type="button" className="btn btn-ghost" onClick={onCancel}>انصراف</button>
+          <button type="submit" className="btn" disabled={invalid || saving}>
+            {saving ? 'در حال افزودن…' : 'افزودن مهارت'}
+          </button>
+        </div>
       </div>
     </form>
   )
