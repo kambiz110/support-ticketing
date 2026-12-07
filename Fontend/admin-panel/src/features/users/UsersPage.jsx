@@ -6,6 +6,7 @@ import {
   useCreateUserMutation,
   useUpdateUserMutation,
   useDeleteUserMutation,
+  useResetUserPasswordMutation,
   useGetUnitsQuery,
   useGetPositionsQuery,
 } from '../../app/api'
@@ -35,6 +36,8 @@ export default function UsersPage() {
   const [search, setSearch] = useState('')
   const [modalOpen, setModalOpen] = useState(false)
   const [editing, setEditing] = useState(null)
+  const [formError, setFormError] = useState('')
+  const [saving, setSaving] = useState(false)
 
   const { data, isLoading, refetch } = useGetUsersQuery({
     isActive: includeInactive ? undefined : true,
@@ -49,29 +52,46 @@ export default function UsersPage() {
   const create = useCreateUserMutation()
   const update = useUpdateUserMutation()
   const remove = useDeleteUserMutation()
+  const resetPassword = useResetUserPasswordMutation()
 
   const units = useMemo(() => flattenUnits(unitTree), [unitTree])
   const unitOptions = units.map((u) => ({ id: u.id, label: `${u.code} — ${u.name}` }))
   const positionOptions = (positions ?? []).map((p) => ({ id: p.id, label: p.title }))
   const roleOptions = AppRoles.All.map((r) => ({ id: r, label: ROLE_LABELS[r] ?? r }))
 
+  // RTK Query does not throw on HTTP errors, so unwrap() is required: otherwise a rejected save
+  // closed the dialog as if it had succeeded and the list never changed.
   const handleSave = async (request) => {
-    if (editing) {
-      await update.mutate({ id: editing.id, ...request })
-    } else {
-      await create.mutate(request)
+    setFormError('')
+    setSaving(true)
+    try {
+      if (editing) {
+        const { newPassword, ...payload } = request
+        await update.mutate({ id: editing.id, ...payload }).unwrap()
+        if (newPassword) {
+          await resetPassword.mutate({ id: editing.id, newPassword }).unwrap()
+        }
+      } else {
+        await create.mutate(request).unwrap()
+      }
+      setModalOpen(false)
+      setEditing(null)
+      refetch()
+    } catch (err) {
+      setFormError(err?.data?.detail ?? 'ذخیره تغییرات انجام نشد.')
+    } finally {
+      setSaving(false)
     }
-    setModalOpen(false)
-    setEditing(null)
-    refetch()
   }
 
   const openCreate = () => {
     setEditing(null)
+    setFormError('')
     setModalOpen(true)
   }
   const openEdit = (user) => {
     setEditing(user)
+    setFormError('')
     setModalOpen(true)
   }
   const handleDelete = async (user) => {
@@ -207,6 +227,8 @@ export default function UsersPage() {
             positions={positionOptions}
             roles={roleOptions}
             canManageRoles={canManageRoles}
+            error={formError}
+            saving={saving}
             onSave={handleSave}
             onCancel={() => setModalOpen(false)}
           />
@@ -216,12 +238,13 @@ export default function UsersPage() {
   )
 }
 
-function SaveForm({ editing, units, positions, roles, canManageRoles, onSave, onCancel }) {
+function SaveForm({ editing, units, positions, roles, canManageRoles, error, saving, onSave, onCancel }) {
   const isCreate = !editing
   const [userName, setUserName] = useState(editing?.userName ?? '')
   const [fullName, setFullName] = useState(editing?.fullName ?? '')
   const [email, setEmail] = useState(editing?.email ?? '')
   const [password, setPassword] = useState('')
+  const [newPassword, setNewPassword] = useState('')
   const [unitId, setUnitId] = useState(editing?.organizationalUnitId ?? '')
   const [positionId, setPositionId] = useState(editing?.positionId ?? '')
   const [selectedRoles, setSelectedRoles] = useState(editing?.roles ?? [])
@@ -245,12 +268,16 @@ function SaveForm({ editing, units, positions, roles, canManageRoles, onSave, on
     if (isCreate) {
       request.userName = userName.trim()
       request.password = password
+    } else if (newPassword) {
+      request.newPassword = newPassword
     }
     await onSave(request)
   }
 
   return (
     <form onSubmit={submit}>
+      {error ? <div className="alert alert-error" style={{ marginBottom: 14 }}>{error}</div> : null}
+
       <div className="row" style={{ marginBottom: 16 }}>
         {isCreate && (
           <>
@@ -266,6 +293,11 @@ function SaveForm({ editing, units, positions, roles, canManageRoles, onSave, on
               />
             </Field>
           </>
+        )}
+        {!isCreate && (
+          <Field label="نام کاربری" hint="نام کاربری پس از ایجاد تغییر نمی‌کند.">
+            <input value={editing?.userName ?? ''} disabled />
+          </Field>
         )}
         <Field label="نام کامل" hint="الزامی">
           <input value={fullName} onChange={(e) => setFullName(e.target.value)} required />
@@ -297,6 +329,20 @@ function SaveForm({ editing, units, positions, roles, canManageRoles, onSave, on
         </div>
       )}
 
+      {!isCreate && canManageRoles ? (
+        <Field
+          label="بازنشانی رمز عبور"
+          hint="اختیاری؛ اگر پر شود رمز عبور کاربر با این مقدار جایگزین می‌شود (حداقل ۸ کاراکتر)."
+        >
+          <input
+            type="password"
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+            autoComplete="new-password"
+          />
+        </Field>
+      ) : null}
+
       <Field label="واحد سازمانی" hint="اختیاری">
         <select value={unitId} onChange={(e) => setUnitId(e.target.value)}>
           <option value="">— بدون واحد</option>
@@ -321,8 +367,8 @@ function SaveForm({ editing, units, positions, roles, canManageRoles, onSave, on
         </label>
         <div className="row">
           <button type="button" className="btn btn-ghost" onClick={onCancel}>انصراف</button>
-          <button type="submit" className="btn" disabled={invalid}>
-            {isCreate ? 'ایجاد کاربر' : 'ذخیره تغییرات'}
+          <button type="submit" className="btn" disabled={invalid || saving}>
+            {saving ? 'در حال ذخیره…' : isCreate ? 'ایجاد کاربر' : 'ذخیره تغییرات'}
           </button>
         </div>
       </div>

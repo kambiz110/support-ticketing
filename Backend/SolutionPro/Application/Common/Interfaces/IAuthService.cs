@@ -16,6 +16,14 @@ public sealed record LoginResponse
     public IReadOnlyList<string> Roles { get; init; } = Array.Empty<string>();
 }
 
+public sealed record RegisterRequest
+{
+    public string UserName { get; init; } = string.Empty;
+    public string FullName { get; init; } = string.Empty;
+    public string? Email { get; init; }
+    public string Password { get; init; } = string.Empty;
+}
+
 public sealed record ChangePasswordRequest
 {
     public string CurrentPassword { get; init; } = string.Empty;
@@ -25,6 +33,12 @@ public sealed record ChangePasswordRequest
 public interface IAuthService
 {
     Task<LoginResponse> LoginAsync(LoginRequest request, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Creates a self-service account. New accounts always get the Requester role; every other role is
+    /// granted by an administrator so a public endpoint can never hand out elevated access.
+    /// </summary>
+    Task<LoginResponse> RegisterAsync(RegisterRequest request, CancellationToken cancellationToken);
 
     Task ChangePasswordAsync(Guid userId, ChangePasswordRequest request, CancellationToken cancellationToken);
 }

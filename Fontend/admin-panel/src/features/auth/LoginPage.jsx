@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
-import { Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useLoginMutation } from '../../app/api'
 import { selectIsAuthenticated, setCredentials } from './authSlice'
 
@@ -91,6 +91,10 @@ export default function LoginPage() {
           <button type="submit" className="btn" style={{ width: '100%' }} disabled={isLoading}>
             {isLoading ? 'در حال ورود…' : 'ورود'}
           </button>
+
+          <p className="small muted" style={{ marginTop: 14, textAlign: 'center' }}>
+            حساب کاربری ندارید؟ <Link to="/register">ثبت‌نام</Link>
+          </p>
 
           {import.meta.env.DEV ? (
             <div className="demo-hint">

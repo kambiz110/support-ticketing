@@ -306,7 +306,16 @@ function AssignModal({ id, onClose }) {
   const [message, setMessage] = useState('')
   const [assignRequest, { isLoading }] = useAssignRequestMutation()
   const teams = useGetTeamsQuery({})
-  const users = useGetUsersQuery({ pageSize: 100, isActive: true })
+  const users = useGetUsersQuery({ pageSize: 500, isActive: true })
+
+  const selectedTeam = (teams.data ?? []).find((team) => team.id === teamId) ?? null
+  const teamMembers = (selectedTeam?.members ?? []).filter((member) => member.isActive !== false)
+  const expertOptions = teamId
+    ? teamMembers.map((member) => ({
+        id: member.userId,
+        label: member.isLeader ? `${member.userFullName} (سرگروه)` : member.userFullName,
+      }))
+    : (users.data?.items ?? []).map((user) => ({ id: user.id, label: user.fullName }))
 
   const submit = async (event) => {
     event.preventDefault()
@@ -330,9 +339,15 @@ function AssignModal({ id, onClose }) {
       {message ? <div className="alert alert-error" style={{ marginBottom: 12 }}>{message}</div> : null}
       <form onSubmit={submit}>
         <Field label="گروه تخصصی">
-          <select value={teamId} onChange={(event) => setTeamId(event.target.value)}>
+          <select
+            value={teamId}
+            onChange={(event) => {
+              setTeamId(event.target.value)
+              setUserId('')
+            }}
+          >
             <option value="">— انتخاب نشده —</option>
-            {(teams.data ?? []).map((team) => (
+            {(teams.data ?? []).filter((team) => team.isActive !== false).map((team) => (
               <option key={team.id} value={team.id}>
                 {team.name}
               </option>
@@ -340,15 +355,29 @@ function AssignModal({ id, onClose }) {
           </select>
         </Field>
 
-        <Field label="کارشناس" hint="ارجاع به گروه یا کارشناس الزامی است؛ هر دو با هم مجاز نیست.">
-          <select value={userId} onChange={(event) => setUserId(event.target.value)} disabled={Boolean(teamId)}>
-            <option value="">— انتخاب نشده —</option>
-            {(users.data?.items ?? []).map((user) => (
-              <option key={user.id} value={user.id}>
-                {user.fullName}
+        <Field
+          label="کارشناس"
+          hint={
+            teamId
+              ? 'اعضای گروه انتخاب‌شده؛ برای ارجاع به کل گروه خالی بگذارید.'
+              : 'ارجاع به گروه یا کارشناس الزامی است.'
+          }
+        >
+          <select value={userId} onChange={(event) => setUserId(event.target.value)}>
+            <option value="">
+              {teamId ? '— ارجاع به کل گروه —' : '— انتخاب نشده —'}
+            </option>
+            {expertOptions.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.label}
               </option>
             ))}
           </select>
+          {teamId && teamMembers.length === 0 ? (
+            <span className="small muted">
+              این گروه هنوز عضوی ندارد؛ در صفحه «تیم‌ها» عضو اضافه کنید یا فقط گروه را ارجاع دهید.
+            </span>
+          ) : null}
         </Field>
 
         <div className="grid grid-2">
