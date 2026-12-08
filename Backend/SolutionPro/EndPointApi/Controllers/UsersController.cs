@@ -15,11 +15,13 @@ public class UsersController : ControllerBase
 {
     private readonly IUserDirectory _users;
     private readonly ICurrentUserService _currentUser;
+    private readonly ILogger<UsersController> _logger;
 
-    public UsersController(IUserDirectory users, ICurrentUserService currentUser)
+    public UsersController(IUserDirectory users, ICurrentUserService currentUser, ILogger<UsersController> logger)
     {
         _users = users;
         _currentUser = currentUser;
+        _logger = logger;
     }
 
     [HttpGet]
@@ -43,6 +45,12 @@ public class UsersController : ControllerBase
     [HttpPut("{id:guid}")]
     public async Task<IActionResult> Update(Guid id, [FromBody] UpdateUserRequest request, CancellationToken cancellationToken)
     {
+        // Logged so a rejected save can be traced: it proves the request reached the action
+        // (binding succeeded) and shows which fields the client actually sent.
+        _logger.LogInformation(
+            "Update user {UserId} requested by {CurrentUserId} (roles: {Roles}, isActive: {IsActive})",
+            id, _currentUser.UserId, string.Join(",", request.Roles), request.IsActive);
+
         if (_currentUser.UserId == id && !request.IsActive)
         {
             throw new DomainException("حساب کاربری خودتان را نمی‌توانید غیرفعال کنید.");
@@ -69,6 +77,7 @@ public class UsersController : ControllerBase
         }
 
         await _users.UpdateAsync(id, request, cancellationToken);
+        _logger.LogInformation("Update user {UserId} persisted", id);
         return NoContent();
     }
 

@@ -10,9 +10,37 @@ const baseQuery = fetchBaseQuery({
   },
 })
 
+// Every call is logged so the browser console shows the method, URL, status and the
+// server payload. This is how a rejected save is traced to 400/403/404 or to a
+// proxy failure instead of guessing from a generic "save failed" message.
+const loggedBaseQuery = async (args, apiCtx, extraOptions) => {
+  const isString = typeof args === 'string'
+  const method = (isString ? 'GET' : args.method ?? 'GET').toUpperCase()
+  const url = isString ? args : args.url
+  const startedAt = performance.now()
+
+  const result = await baseQuery(args, apiCtx, extraOptions)
+  const duration = Math.round(performance.now() - startedAt)
+  const status = result.error?.status ?? result.meta?.response?.status ?? 'unknown'
+
+  if (result.error) {
+    console.error(`[api] ${method} ${url} → ${status} (${duration}ms)`, {
+      requestBody: isString ? undefined : args.body,
+      response: result.error.data ?? result.error.error,
+      hint: result.error.status === 'FETCH_ERROR'
+        ? 'پروکسی Vite به بک‌اند نرسید: آدرس VITE_API_TARGET و لاگ [vite] را بررسی کنید.'
+        : undefined,
+    })
+  } else if (import.meta.env.DEV) {
+    console.info(`[api] ${method} ${url} → ${status} (${duration}ms)`)
+  }
+
+  return result
+}
+
 // A 401 means the session expired or was revoked: drop the token so the router returns to login.
 const baseQueryWithReauth = async (args, apiCtx, extraOptions) => {
-  const result = await baseQuery(args, apiCtx, extraOptions)
+  const result = await loggedBaseQuery(args, apiCtx, extraOptions)
   if (result.error?.status === 401) {
     apiCtx.dispatch(clearCredentials())
   }

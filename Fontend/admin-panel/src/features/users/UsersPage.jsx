@@ -15,6 +15,7 @@ import { Card, Modal, Field, Pagination, Snackbar, ErrorAlert } from '../../comp
 import { MultiSelect } from '../../components/MultiSelect'
 import { Icon } from '../../components/icons'
 import { initialsOf } from '../../lib/format'
+import { describeApiError, logApiError } from '../../lib/apiError'
 import { AppRoles, ROLE_LABELS } from '../../lib/statusMaps'
 
 function flattenUnits(nodes, result = []) {
@@ -67,26 +68,46 @@ export default function UsersPage() {
   const handleSave = async (request) => {
     setFormError('')
     if (editing && !editing.id) {
+      console.error('[users] ویرایش بدون شناسه کاربر متوقف شد', { editing })
       setFormError('شناسه کاربر برای ویرایش مشخص نیست؛ فهرست را دوباره بارگذاری کنید.')
       return
     }
     setSaving(true)
-    try {
-      if (editing) {
-        const { newPassword, ...payload } = request
-        await update.mutate({ id: editing.id, ...payload }).unwrap()
+    if (editing) {
+      const { newPassword, ...payload } = request
+      const url = `/api/v1/users/${editing.id}`
+      console.info(`[users] PUT ${url}`, { userId: editing.id, body: payload, newPasswordChanged: Boolean(newPassword) })
+      try {
+        const response = await update.mutate({ id: editing.id, ...payload }).unwrap()
+        console.info(`[users] PUT ${url} → موفق`, response ?? '(پاسخ خالی، 204)')
         if (newPassword) {
           await resetPassword.mutate({ id: editing.id, newPassword }).unwrap()
         }
         setToast({ message: 'تغییرات کاربر ذخیره شد.', tone: 'success' })
-      } else {
-        await create.mutate(request).unwrap()
-        setToast({ message: 'کاربر جدید ایجاد شد.', tone: 'success' })
+        setModalOpen(false)
+        setEditing(null)
+      } catch (err) {
+        logApiError('users', err, { method: 'PUT', url, body: payload })
+        setFormError(describeApiError(err, 'ذخیره تغییرات انجام نشد.'))
+      } finally {
+        setSaving(false)
+        // Refresh even after a partial failure (e.g. the password reset was rejected after the
+        // profile update was saved), so the list never keeps showing stale values.
+        refetch()
       }
+      return
+    }
+
+    console.info('[users] POST /api/v1/users', { body: request })
+    try {
+      const created = await create.mutate(request).unwrap()
+      console.info('[users] POST /api/v1/users → موفق', created)
+      setToast({ message: 'کاربر جدید ایجاد شد.', tone: 'success' })
       setModalOpen(false)
       setEditing(null)
     } catch (err) {
-      setFormError(err?.data?.detail ?? 'ذخیره تغییرات انجام نشد.')
+      logApiError('users', err, { method: 'POST', url: '/api/v1/users', body: request })
+      setFormError(describeApiError(err, 'ایجاد کاربر انجام نشد.'))
     } finally {
       setSaving(false)
       // Refresh even after a partial failure (e.g. the password reset was rejected after the
@@ -107,11 +128,13 @@ export default function UsersPage() {
   }
   const handleDelete = async (user) => {
     if (!confirm(`حساب «${user.fullName}» غیرفعال شود؟`)) return
+    console.info(`[users] DELETE /api/v1/users/${user.id}`)
     try {
       await remove.mutate(user.id).unwrap()
       setToast({ message: 'حساب کاربر غیرفعال شد.', tone: 'success' })
     } catch (err) {
-      setToast({ message: err?.data?.detail ?? 'غیرفعال‌سازی انجام نشد.', tone: 'error' })
+      logApiError('users', err, { method: 'DELETE', url: `/api/v1/users/${user.id}` })
+      setToast({ message: describeApiError(err, 'غیرفعال‌سازی انجام نشد.'), tone: 'error' })
     }
     refetch()
   }
