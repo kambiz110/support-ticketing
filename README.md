@@ -41,7 +41,7 @@ cd EndPointApi
 cp appsettings.example.json appsettings.json
 cp appsettings.Development.example.json appsettings.Development.json
 # سپس ConnectionStrings:Default و Jwt:Key و Seed:AdminPassword را مقدار دهید
-ASPNETCORE_ENVIRONMENT=Development dotnet run --urls http://127.0.0.1:5173
+ASPNETCORE_ENVIRONMENT=Development dotnet run --urls https://localhost:44399
 ```
 
 - دیتابیس فقط SQL Server است. رشته اتصال پیش‌فرض از نوع Windows Authentication است:
@@ -54,7 +54,7 @@ ASPNETCORE_ENVIRONMENT=Development dotnet run --urls http://127.0.0.1:5173
   (برای گواهی self-signed روی سرور داخلی `TrustServerCertificate=True` لازم است.)
 - شِما فقط با Migration ساخته/به‌روز می‌شود: در شروع اجرا `Database.MigrateAsync()` اعمال می‌گردد. هیچ مسیر `EnsureCreated` یا Provider دیگری وجود ندارد.
 - داده اولیه (نقش‌ها، حساب مدیر، واحدها، گروه‌ها، دسته‌های خدمت و کاربران نمونه) به‌صورت idempotent درج می‌شود.
-- Swagger: `http://127.0.0.1:5173/swagger`
+- Swagger: `https://localhost:44399/swagger`
 
 ### حساب‌های نمونه
 
@@ -80,7 +80,7 @@ npm ci
 npm run dev -- --host 0.0.0.0 --port 3000
 ```
 
-آدرس API از طریق پروکسی Vite (`/api` → `http://127.0.0.1:5173`) فراخوانی می‌شود؛ بنابراین نیازی به CORS در توسعه نیست.
+آدرس API از طریق پروکسی Vite (`/api` → `https://localhost:44399`) فراخوانی می‌شود؛ بنابراین نیازی به CORS در توسعه نیست. اگر بک‌اند روی پورت دیگری اجرا می‌شود، مقدار `VITE_API_TARGET` را در `.env.local` تنظیم کنید.
 
 ### رابط کاربری
 
