@@ -11,7 +11,7 @@ import {
   useGetPositionsQuery,
 } from '../../app/api'
 import { selectRoles } from '../auth/authSlice'
-import { Card, Modal, Field, Pagination, Snackbar } from '../../components/ui'
+import { Card, Modal, Field, Pagination, Snackbar, ErrorAlert } from '../../components/ui'
 import { MultiSelect } from '../../components/MultiSelect'
 import { Icon } from '../../components/icons'
 import { initialsOf } from '../../lib/format'
@@ -42,7 +42,7 @@ export default function UsersPage() {
   const [saving, setSaving] = useState(false)
   const [toast, setToast] = useState(null)
 
-  const { data, isLoading, refetch } = useGetUsersQuery({
+  const { data, isLoading, error, refetch } = useGetUsersQuery({
     isActive: includeInactive ? undefined : true,
     role: roleFilter || undefined,
     organizationalUnitId: unitFilter || undefined,
@@ -66,6 +66,10 @@ export default function UsersPage() {
   // closed the dialog as if it had succeeded and the list never changed.
   const handleSave = async (request) => {
     setFormError('')
+    if (editing && !editing.id) {
+      setFormError('شناسه کاربر برای ویرایش مشخص نیست؛ فهرست را دوباره بارگذاری کنید.')
+      return
+    }
     setSaving(true)
     try {
       if (editing) {
@@ -119,13 +123,16 @@ export default function UsersPage() {
           <h1>کاربران سامانه</h1>
           <p className="subtitle">مدیریت حساب‌ها، نقش‌ها، واحد سازمانی و وضعیت دسترسی کاربران.</p>
         </div>
-        <button className="btn" onClick={openCreate}>
-          <Icon name="plus" size={18} />
-          ایجاد کاربر
-        </button>
+        {canManageRoles && (
+          <button type="button" className="btn" onClick={openCreate}>
+            <Icon name="plus" size={18} />
+            ایجاد کاربر
+          </button>
+        )}
       </div>
 
       <Card>
+        {error ? <div style={{ marginBottom: 16 }}><ErrorAlert error={error} /></div> : null}
         <div className="toolbar">
           <div className="search-field">
             <Icon name="search" size={18} />
