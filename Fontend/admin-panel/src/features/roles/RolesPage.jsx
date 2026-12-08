@@ -20,8 +20,8 @@ export default function RolesPage() {
     { page: 1, pageSize: 500, isActive: true },
     { skip: !selectedRole },
   )
-  const addMember = useAddRoleMemberMutation()
-  const removeMember = useRemoveRoleMemberMutation()
+  const [addMember] = useAddRoleMemberMutation()
+  const [removeMember] = useRemoveRoleMemberMutation()
 
   const members = membersPage?.items ?? []
   const memberIds = new Set(members.map((u) => u.id))
@@ -30,14 +30,14 @@ export default function RolesPage() {
   const closeModal = () => setSelectedRole(null)
 
   const handleAdd = async (userId) => {
-    await addMember.mutate({ role: selectedRole, userId })
+    await addMember({ role: selectedRole, userId })
     refetch()
     refetchMembers()
   }
 
   const handleRemove = async (user) => {
     if (!confirm(`نقش «${ROLE_LABELS[selectedRole] ?? selectedRole}» از ${user.fullName} گرفته شود؟`)) return
-    await removeMember.mutate({ role: selectedRole, userId: user.id })
+    await removeMember({ role: selectedRole, userId: user.id })
     refetch()
     refetchMembers()
   }

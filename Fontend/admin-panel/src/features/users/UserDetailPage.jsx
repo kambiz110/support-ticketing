@@ -24,9 +24,9 @@ export default function UserDetailPage() {
   const { data: user, isLoading: userLoading } = useGetUserQuery(id)
   const { data: skills } = useGetSkillsQuery()
   const { data: userSkills, isLoading: skillsLoading, refetch } = useGetUserSkillsQuery(id)
-  const assign = useAssignUserSkillMutation()
-  const updateLevel = useUpdateUserSkillLevelMutation()
-  const remove = useRemoveUserSkillMutation()
+  const [assign] = useAssignUserSkillMutation()
+  const [updateLevel] = useUpdateUserSkillLevelMutation()
+  const [remove] = useRemoveUserSkillMutation()
 
   if (userLoading) return <div className="empty">در حال بارگذاری اطلاعات کاربر…</div>
   if (!user) return <div className="empty">کاربری یافت نشد.</div>
@@ -40,7 +40,7 @@ export default function UserDetailPage() {
   const handleAssign = async (request) => {
     setAssignError('')
     try {
-      await assign.mutate({ userId: id, ...request }).unwrap()
+      await assign({ userId: id, ...request }).unwrap()
       setModalOpen(false)
       setToast({ message: 'مهارت به کاربر افزوده شد.', tone: 'success' })
       refetch()
@@ -53,7 +53,7 @@ export default function UserDetailPage() {
     setSkillError('')
     setBusySkill(skillId)
     try {
-      await updateLevel.mutate({ userId: id, skillId, level }).unwrap()
+      await updateLevel({ userId: id, skillId, level }).unwrap()
       refetch()
     } catch (err) {
       setSkillError(err?.data?.detail ?? 'تغییر سطح مهارت انجام نشد.')
@@ -67,7 +67,7 @@ export default function UserDetailPage() {
     setSkillError('')
     setBusySkill(skillId)
     try {
-      await remove.mutate({ userId: id, skillId }).unwrap()
+      await remove({ userId: id, skillId }).unwrap()
       setToast({ message: 'مهارت از کاربر حذف شد.', tone: 'success' })
       refetch()
     } catch (err) {

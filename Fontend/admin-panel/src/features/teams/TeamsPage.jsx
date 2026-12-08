@@ -22,11 +22,11 @@ export default function TeamsPage() {
   const { data: teams, isLoading, refetch } = useGetTeamsQuery(includeInactive)
   const { data: usersPage } = useGetUsersQuery({ page: 1, pageSize: 500, isActive: true })
   const { data: skills } = useGetSkillsQuery()
-  const create = useCreateTeamMutation()
-  const update = useUpdateTeamMutation()
-  const remove = useDeleteTeamMutation()
-  const addMember = useAddTeamMemberMutation()
-  const removeMember = useRemoveTeamMemberMutation()
+  const [create] = useCreateTeamMutation()
+  const [update] = useUpdateTeamMutation()
+  const [remove] = useDeleteTeamMutation()
+  const [addMember] = useAddTeamMemberMutation()
+  const [removeMember] = useRemoveTeamMemberMutation()
 
   const selectedTeam = (teams ?? []).find((t) => t.id === selectedTeamId) ?? null
 
@@ -38,9 +38,9 @@ export default function TeamsPage() {
 
   const handleSave = async (request) => {
     if (editing) {
-      await update.mutate({ id: editing.id, ...request })
+      await update({ id: editing.id, ...request })
     } else {
-      await create.mutate(request)
+      await create(request)
     }
     setModalOpen(false)
     setEditing(null)
@@ -61,17 +61,17 @@ export default function TeamsPage() {
   }
   const handleDelete = async (team) => {
     if (!confirm(`تیم «${team.name}» غیرفعال شود؟`)) return
-    await remove.mutate(team.id)
+    await remove(team.id)
     if (selectedTeamId === team.id) setMemberModalOpen(false)
     refetch()
   }
   const handleRemoveMember = async (member) => {
     if (!confirm('عضویت این کاربر را حذف کنید؟')) return
-    await removeMember.mutate({ id: selectedTeamId, memberId: member.id })
+    await removeMember({ id: selectedTeamId, memberId: member.id })
     refetch()
   }
   const handleAddMember = async (request) => {
-    await addMember.mutate({ id: selectedTeamId, ...request })
+    await addMember({ id: selectedTeamId, ...request })
     refetch()
   }
 

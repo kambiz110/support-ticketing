@@ -23,18 +23,18 @@ export default function OrgUnitsPage() {
   const [includeInactive, setIncludeInactive] = useState(false)
 
   const { data, isLoading, refetch } = useGetUnitsQuery(includeInactive)
-  const create = useCreateOrgUnitMutation()
-  const update = useUpdateOrgUnitMutation()
-  const remove = useDeleteOrgUnitMutation()
+  const [create] = useCreateOrgUnitMutation()
+  const [update] = useUpdateOrgUnitMutation()
+  const [remove] = useDeleteOrgUnitMutation()
 
   const units = useMemo(() => flattenUnits(data), [data])
   const unitsById = useMemo(() => new Map(units.map((u) => [u.id, u])), [units])
 
   const handleSave = async (request) => {
     if (editing) {
-      await update.mutate({ id: editing.id, ...request })
+      await update({ id: editing.id, ...request })
     } else {
-      await create.mutate(request)
+      await create(request)
     }
     setModalOpen(false)
     setEditing(null)
@@ -51,7 +51,7 @@ export default function OrgUnitsPage() {
   }
   const handleDelete = async (unit) => {
     if (!confirm(`واحد «${unit.name}» غیرفعال شود؟`)) return
-    await remove.mutate(unit.id)
+    await remove(unit.id)
     if (selected?.id === unit.id) setSelected(null)
     refetch()
   }

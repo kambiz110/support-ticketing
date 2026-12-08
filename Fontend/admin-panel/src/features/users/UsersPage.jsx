@@ -53,10 +53,10 @@ export default function UsersPage() {
   })
   const { data: unitTree } = useGetUnitsQuery()
   const { data: positions } = useGetPositionsQuery()
-  const create = useCreateUserMutation()
-  const update = useUpdateUserMutation()
-  const remove = useDeleteUserMutation()
-  const resetPassword = useResetUserPasswordMutation()
+  const [create] = useCreateUserMutation()
+  const [update] = useUpdateUserMutation()
+  const [remove] = useDeleteUserMutation()
+  const [resetPassword] = useResetUserPasswordMutation()
 
   const units = useMemo(() => flattenUnits(unitTree), [unitTree])
   const unitOptions = units.map((u) => ({ id: u.id, label: `${u.code} — ${u.name}` }))
@@ -78,10 +78,11 @@ export default function UsersPage() {
       const url = `/api/v1/users/${editing.id}`
       console.info(`[users] PUT ${url}`, { userId: editing.id, body: payload, newPasswordChanged: Boolean(newPassword) })
       try {
-        const response = await update.mutate({ id: editing.id, ...payload }).unwrap()
+        const response = await update({ id: editing.id, ...payload }).unwrap()
         console.info(`[users] PUT ${url} → موفق`, response ?? '(پاسخ خالی، 204)')
         if (newPassword) {
-          await resetPassword.mutate({ id: editing.id, newPassword }).unwrap()
+          console.info(`[users] POST ${url}/reset-password`)
+          await resetPassword({ id: editing.id, newPassword }).unwrap()
         }
         setToast({ message: 'تغییرات کاربر ذخیره شد.', tone: 'success' })
         setModalOpen(false)
@@ -100,7 +101,7 @@ export default function UsersPage() {
 
     console.info('[users] POST /api/v1/users', { body: request })
     try {
-      const created = await create.mutate(request).unwrap()
+      const created = await create(request).unwrap()
       console.info('[users] POST /api/v1/users → موفق', created)
       setToast({ message: 'کاربر جدید ایجاد شد.', tone: 'success' })
       setModalOpen(false)
@@ -130,7 +131,7 @@ export default function UsersPage() {
     if (!confirm(`حساب «${user.fullName}» غیرفعال شود؟`)) return
     console.info(`[users] DELETE /api/v1/users/${user.id}`)
     try {
-      await remove.mutate(user.id).unwrap()
+      await remove(user.id).unwrap()
       setToast({ message: 'حساب کاربر غیرفعال شد.', tone: 'success' })
     } catch (err) {
       logApiError('users', err, { method: 'DELETE', url: `/api/v1/users/${user.id}` })

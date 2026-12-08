@@ -23,17 +23,17 @@ export default function PositionsPage() {
 
   const { data: positions, isLoading, refetch } = useGetPositionsQuery(includeInactive)
   const { data: unitTree } = useGetUnitsQuery()
-  const create = useCreatePositionMutation()
-  const update = useUpdatePositionMutation()
-  const remove = useDeletePositionMutation()
+  const [create] = useCreatePositionMutation()
+  const [update] = useUpdatePositionMutation()
+  const [remove] = useDeletePositionMutation()
 
   const units = flattenUnits(unitTree)
 
   const handleSave = async (request) => {
     if (editing) {
-      await update.mutate({ id: editing.id, ...request })
+      await update({ id: editing.id, ...request })
     } else {
-      await create.mutate(request)
+      await create(request)
     }
     setModalOpen(false)
     setEditing(null)
@@ -50,7 +50,7 @@ export default function PositionsPage() {
   }
   const handleDelete = async (position) => {
     if (!confirm(`جایگاه «${position.title}» غیرفعال شود؟`)) return
-    await remove.mutate(position.id)
+    await remove(position.id)
     refetch()
   }
 

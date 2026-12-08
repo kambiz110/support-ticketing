@@ -13,15 +13,15 @@ export default function SkillsPage() {
   const [editing, setEditing] = useState(null)
 
   const { data: skills, isLoading, refetch } = useGetSkillsQuery(includeInactive)
-  const create = useCreateSkillMutation()
-  const update = useUpdateSkillMutation()
-  const remove = useDeleteSkillMutation()
+  const [create] = useCreateSkillMutation()
+  const [update] = useUpdateSkillMutation()
+  const [remove] = useDeleteSkillMutation()
 
   const handleSave = async (request) => {
     if (editing) {
-      await update.mutate({ id: editing.id, ...request })
+      await update({ id: editing.id, ...request })
     } else {
-      await create.mutate(request)
+      await create(request)
     }
     setModalOpen(false)
     setEditing(null)
@@ -38,7 +38,7 @@ export default function SkillsPage() {
   }
   const handleDelete = async (skill) => {
     if (!confirm(`تخصص «${skill.name}» غیرفعال شود؟`)) return
-    await remove.mutate(skill.id)
+    await remove(skill.id)
     refetch()
   }
 
