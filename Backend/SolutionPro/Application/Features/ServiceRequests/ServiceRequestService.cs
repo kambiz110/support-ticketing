@@ -3,9 +3,11 @@ using SolutionPro.Application.Common.Authorization;
 using SolutionPro.Application.Common.Exceptions;
 using SolutionPro.Application.Common.Interfaces;
 using SolutionPro.Application.Common.Models;
+using SolutionPro.Application.Features.Tasks;
 using SolutionPro.Domain.Common;
 using SolutionPro.Domain.Enums;
 using SolutionPro.Domain.Requests;
+using SolutionPro.Domain.Tasks;
 
 namespace SolutionPro.Application.Features.ServiceRequests;
 
@@ -14,17 +16,20 @@ public class ServiceRequestService : IServiceRequestService
     private readonly IApplicationDbContext _db;
     private readonly ICurrentUserService _currentUser;
     private readonly IUserDirectory _users;
+    private readonly IWorkTaskService _tasks;
     private readonly TimeProvider _timeProvider;
 
     public ServiceRequestService(
         IApplicationDbContext db,
         ICurrentUserService currentUser,
         IUserDirectory users,
+        IWorkTaskService tasks,
         TimeProvider timeProvider)
     {
         _db = db;
         _currentUser = currentUser;
         _users = users;
+        _tasks = tasks;
         _timeProvider = timeProvider;
     }
 
@@ -38,30 +43,28 @@ public class ServiceRequestService : IServiceRequestService
     private bool IsStaff =>
         IsReviewer || IsSupervisor || _currentUser.IsInRole(AppRoles.ITExpert) || _currentUser.IsInRole(AppRoles.Auditor);
 
+    private bool CanApproveWork =>
+        IsReviewer || IsSupervisor;
+
     public async Task<PagedResult<ServiceRequestListItemDto>> GetListAsync(
         ServiceRequestQuery query,
         CancellationToken cancellationToken)
     {
-        var requests = _db.ServiceRequests.AsNoTracking();
+        // Row-level scope mirrors reports/dashboard: managers see all, supervisors see their active
+        // groups, experts see only work directly assigned to them or submitted by them, and other
+        // accounts see only their own requests.
+        var scope = await DataScope.ResolveAsync(_db, _currentUser, cancellationToken);
+        var requests = scope.ApplyRequestScope(_db.ServiceRequests.AsNoTracking(), CurrentUserId);
 
-        // Row-level scope: requesters only ever see their own requests, experts only what is assigned
-        // to them, managers/supervisors/auditors see everything.
-        if (!IsStaff || query.OnlyMine)
+        if (query.OnlyMine)
         {
             requests = requests.Where(r => r.RequesterId == CurrentUserId);
-        }
-        else if (!IsReviewer && !IsSupervisor && !_currentUser.IsInRole(AppRoles.Auditor))
-        {
-            requests = requests.Where(r => r.Assignments.Any(a =>
-                a.IsCurrent && (a.AssignedToUserId == CurrentUserId ||
-                                _db.TeamMembers.Any(m => m.TeamId == a.AssignedToTeamId && m.UserId == CurrentUserId && m.IsActive))));
         }
 
         if (query.OnlyAssignedToMe)
         {
             requests = requests.Where(r => r.Assignments.Any(a =>
-                a.IsCurrent && (a.AssignedToUserId == CurrentUserId ||
-                                _db.TeamMembers.Any(m => m.TeamId == a.AssignedToTeamId && m.UserId == CurrentUserId && m.IsActive))));
+                a.IsCurrent && a.AssignedToUserId == CurrentUserId));
         }
 
         if (query.Status.HasValue)
@@ -117,6 +120,7 @@ public class ServiceRequestService : IServiceRequestService
                 UnitName = _db.OrganizationalUnits.Where(u => u.Id == r.OrganizationalUnitId).Select(u => u.Name).FirstOrDefault() ?? string.Empty,
                 r.RequestedAt,
                 r.RequiredDate,
+                r.VisitDate,
                 CurrentAssignment = r.Assignments
                     .Where(a => a.IsCurrent)
                     .Select(a => new { a.AssignedToUserId, a.AssignedToTeamId, a.DueAt })
@@ -162,7 +166,8 @@ public class ServiceRequestService : IServiceRequestService
             RequestedAt = p.RequestedAt,
             RequiredDate = p.RequiredDate,
             CurrentAssigneeName = ResolveAssigneeName(p.CurrentAssignment?.AssignedToUserId, p.CurrentAssignment?.AssignedToTeamId, users, teamNames),
-            AssignmentDueAt = p.CurrentAssignment?.DueAt
+            AssignmentDueAt = p.CurrentAssignment?.DueAt,
+            VisitDate = p.VisitDate
         }).ToList();
 
         return new PagedResult<ServiceRequestListItemDto>
@@ -184,7 +189,7 @@ public class ServiceRequestService : IServiceRequestService
             .FirstOrDefaultAsync(r => r.Id == id, cancellationToken)
             ?? throw new NotFoundException("درخواست خدمت", id);
 
-        EnsureCanView(request);
+        await EnsureCanViewAsync(request, cancellationToken);
 
         return await BuildDetailAsync(request, cancellationToken);
     }
@@ -211,6 +216,19 @@ public class ServiceRequestService : IServiceRequestService
         if (type.ServiceCategoryId != request.ServiceCategoryId)
         {
             throw new DomainException("نوع خدمت انتخاب‌شده به دسته‌بندی اعلام‌شده تعلق ندارد.");
+        }
+
+        if (!type.IsActive)
+        {
+            throw new DomainException("نوع خدمت انتخاب‌شده غیرفعال است.");
+        }
+
+        var categoryIsActive = await _db.ServiceCategories
+            .AnyAsync(c => c.Id == request.ServiceCategoryId && c.IsActive, cancellationToken);
+
+        if (!categoryIsActive)
+        {
+            throw new DomainException("دسته‌بندی خدمت انتخاب‌شده غیرفعال است.");
         }
 
         var unitId = request.OrganizationalUnitId
@@ -249,18 +267,23 @@ public class ServiceRequestService : IServiceRequestService
         AssignServiceRequestRequest request,
         CancellationToken cancellationToken)
     {
-        EnsureReviewer();
-
         var entity = await _db.ServiceRequests
             .Include(r => r.Assignments)
             .Include(r => r.History)
             .FirstOrDefaultAsync(r => r.Id == id, cancellationToken)
             ?? throw new NotFoundException("درخواست خدمت", id);
 
-        if (entity.Status is ServiceRequestStatus.Closed or ServiceRequestStatus.Rejected)
+        if (entity.Status is ServiceRequestStatus.Closed or ServiceRequestStatus.Rejected or ServiceRequestStatus.Resolved)
         {
-            throw new DomainException("درخواست بسته یا ردشده قابل ارجاع نیست.");
+            throw new DomainException("درخواست بسته، ردشده یا رفع‌شده قابل ارجاع نیست.");
         }
+
+        if (entity.Status == ServiceRequestStatus.NeedInformation)
+        {
+            throw new DomainException("درخواست نیازمند اطلاعات است؛ ابتدا آن را بررسی و تأیید کنید.");
+        }
+
+        await EnsureCanReferAsync(entity, cancellationToken);
 
         if (request.AssignedToUserId.HasValue)
         {
@@ -277,17 +300,103 @@ public class ServiceRequestService : IServiceRequestService
             }
         }
 
+        if (!IsReviewer)
+        {
+            // A team leader may only route inside their own group, never to another team.
+            var currentTeamId = entity.Assignments.FirstOrDefault(a => a.IsCurrent)?.AssignedToTeamId
+                ?? throw new ForbiddenAccessException("ارجاع فعلی این درخواست به گروه شما نیست.");
+
+            if (request.AssignedToTeamId != currentTeamId)
+            {
+                throw new ForbiddenAccessException("سرگروه تنها می‌تواند به اعضای گروه خود ارجاع دهد.");
+            }
+
+            if (request.AssignedToUserId.HasValue)
+            {
+                var isMember = await _db.TeamMembers.AnyAsync(
+                    m => m.TeamId == currentTeamId && m.UserId == request.AssignedToUserId.Value && m.IsActive,
+                    cancellationToken);
+
+                if (!isMember)
+                {
+                    throw new ForbiddenAccessException("کارشناس انتخاب‌شده عضو فعال گروه شما نیست.");
+                }
+            }
+            else
+            {
+                throw new DomainException("برای ارجاع به زیرمجموعه، یک کارشناس از گروه خود انتخاب کنید.");
+            }
+        }
+
+        if (!request.DueAt.HasValue)
+        {
+            throw new DomainException("تاریخ سررسید ارجاع الزامی است.");
+        }
+
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        entity.Assign(CurrentUserId, request.AssignedToUserId, request.AssignedToTeamId, request.DueAt, request.Note, now);
+        entity.VisitDate = request.VisitDate;
+        entity.Assign(
+            CurrentUserId,
+            request.AssignedToUserId,
+            request.AssignedToTeamId,
+            request.DueAt,
+            request.EstimatedHours,
+            request.Note,
+            now);
 
         if (entity.Status is ServiceRequestStatus.Submitted or ServiceRequestStatus.UnderReview)
         {
             entity.TransitionTo(ServiceRequestStatus.Approved, CurrentUserId, now, "تأیید و ارجاع درخواست");
         }
 
-        if (entity.Status == ServiceRequestStatus.Approved)
+        if (entity.Status is ServiceRequestStatus.Approved or ServiceRequestStatus.Reopened)
         {
             entity.TransitionTo(ServiceRequestStatus.Assigned, CurrentUserId, now);
+        }
+        else if (entity.Status is ServiceRequestStatus.InProgress or ServiceRequestStatus.OnHold)
+        {
+            // A new assignee starts from zero: the previous worker may have progressed or paused.
+            entity.TransitionTo(ServiceRequestStatus.Assigned, CurrentUserId, now);
+        }
+
+        // One open task per request keeps a single performance ledger. Reuse it on every referral and
+        // create it only when the request has no open task yet.
+        var openTask = await _db.WorkTasks
+            .Include(t => t.Assignments)
+            .Where(t => t.RelatedRequestId == entity.Id &&
+                        t.Status != WorkTaskStatus.Completed &&
+                        t.Status != WorkTaskStatus.Verified &&
+                        t.Status != WorkTaskStatus.Cancelled)
+            .OrderByDescending(t => t.CreatedAt)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (openTask is not null)
+        {
+            openTask.ApplyReferral(
+                request.AssignedToTeamId,
+                request.AssignedToUserId,
+                CurrentUserId,
+                now.Date,
+                request.DueAt.Value.Date,
+                request.EstimatedHours,
+                entity.Priority,
+                now);
+        }
+        else
+        {
+            var task = await _tasks.BuildForRequestReferralAsync(
+                entity.Id,
+                $"درخواست {entity.RequestNumber}: {entity.Subject}",
+                entity.Description,
+                request.AssignedToTeamId,
+                request.AssignedToUserId,
+                now.Date,
+                request.DueAt.Value.Date,
+                request.EstimatedHours,
+                entity.Priority,
+                cancellationToken);
+
+            _db.WorkTasks.Add(task);
         }
 
         await _db.SaveChangesAsync(cancellationToken);
@@ -306,10 +415,54 @@ public class ServiceRequestService : IServiceRequestService
             .FirstOrDefaultAsync(r => r.Id == id, cancellationToken)
             ?? throw new NotFoundException("درخواست خدمت", id);
 
-        EnsureCanChangeStatus(entity);
+        await EnsureCanChangeStatusAsync(entity, request.TargetStatus, cancellationToken);
 
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         entity.TransitionTo(request.TargetStatus, CurrentUserId, now, request.Reason);
+
+        await SyncTasksOnStatusAsync(entity, cancellationToken);
+
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return await GetByIdAsync(entity.Id, cancellationToken);
+    }
+
+    public async Task<ServiceRequestDetailDto> ReturnToHigherLevelAsync(
+        Guid id,
+        string reason,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(reason))
+        {
+            throw new DomainException("برای عودت درخواست به رده بالاتر، ثبت توضیح الزامی است.");
+        }
+
+        var entity = await _db.ServiceRequests
+            .Include(r => r.Assignments)
+            .Include(r => r.History)
+            .FirstOrDefaultAsync(r => r.Id == id, cancellationToken)
+            ?? throw new NotFoundException("درخواست خدمت", id);
+
+        var current = entity.Assignments.FirstOrDefault(a => a.IsCurrent)
+            ?? throw new DomainException("ارجاع جاری برای این درخواست یافت نشد.");
+
+        // Only the current direct assignee, a supervisor in the assigned team, or a manager can return
+        // the request. Membership in the team alone must not grant an expert action on team work.
+        var isAssignee = current.AssignedToUserId == CurrentUserId ||
+                         (IsSupervisor &&
+                          current.AssignedToTeamId.HasValue &&
+                          await _db.TeamMembers.AnyAsync(
+                              m => m.TeamId == current.AssignedToTeamId.Value &&
+                                   m.UserId == CurrentUserId &&
+                                   m.IsActive,
+                              cancellationToken));
+        if (!isAssignee && !IsReviewer)
+        {
+            throw new ForbiddenAccessException("فقط مسئول فعلی یا مدیر/مدیر سامانه می‌تواند درخواست را به رده بالاتر عودت دهد.");
+        }
+
+        // Return to OnHold so a higher-level user can review and reassign.
+        entity.TransitionTo(ServiceRequestStatus.OnHold, CurrentUserId, _timeProvider.GetUtcNow().UtcDateTime, reason.Trim());
 
         await _db.SaveChangesAsync(cancellationToken);
 
@@ -324,8 +477,35 @@ public class ServiceRequestService : IServiceRequestService
             .FirstOrDefaultAsync(r => r.Id == id, cancellationToken)
             ?? throw new NotFoundException("درخواست خدمت", id);
 
+        var current = entity.Assignments.FirstOrDefault(a => a.IsCurrent)
+            ?? throw new DomainException("ارجاع جاری برای این درخواست یافت نشد.");
+
+        var isTeamMember = !current.AssignedToUserId.HasValue &&
+                           current.AssignedToTeamId.HasValue &&
+                           (IsSupervisor || IsReviewer) &&
+                           await _db.TeamMembers.AnyAsync(
+                               m => m.TeamId == current.AssignedToTeamId.Value &&
+                                    m.UserId == CurrentUserId &&
+                                    m.IsActive,
+                               cancellationToken);
+
+        if (current.AssignedToUserId != CurrentUserId && !isTeamMember)
+        {
+            throw new ForbiddenAccessException("این ارجاع به شما تعلق ندارد.");
+        }
+
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        entity.AcceptAssignment(CurrentUserId, now);
+        entity.AcceptAssignment(CurrentUserId, isTeamMember, now);
+
+        var tasks = await _db.WorkTasks
+            .Where(t => t.RelatedRequestId == entity.Id)
+            .ToListAsync(cancellationToken);
+
+        foreach (var task in tasks)
+        {
+            task.AcceptByRequest();
+        }
+
         await _db.SaveChangesAsync(cancellationToken);
 
         return await GetByIdAsync(entity.Id, cancellationToken);
@@ -347,7 +527,7 @@ public class ServiceRequestService : IServiceRequestService
             .FirstOrDefaultAsync(r => r.Id == id, cancellationToken)
             ?? throw new NotFoundException("درخواست خدمت", id);
 
-        EnsureCanView(entity);
+        await EnsureCanViewAsync(entity, cancellationToken);
 
         if (request.IsInternal && !IsStaff)
         {
@@ -418,6 +598,44 @@ public class ServiceRequestService : IServiceRequestService
 
         var current = request.Assignments.FirstOrDefault(a => a.IsCurrent);
 
+        var relatedTaskIds = await _db.WorkTasks.AsNoTracking()
+            .Where(t => t.RelatedRequestId == request.Id)
+            .Select(t => t.Id)
+            .ToListAsync(cancellationToken);
+
+        var approvedHours = relatedTaskIds.Count == 0
+            ? 0m
+            : await _db.WorkLogs.AsNoTracking()
+                .Where(w => relatedTaskIds.Contains(w.WorkTaskId) &&
+                            w.ApprovalStatus == WorkLogApprovalStatus.Approved)
+                .SumAsync(w => (decimal?)w.HoursSpent, cancellationToken) ?? 0m;
+
+        var pendingHours = relatedTaskIds.Count == 0
+            ? 0m
+            : await _db.WorkLogs.AsNoTracking()
+                .Where(w => relatedTaskIds.Contains(w.WorkTaskId) &&
+                            w.ApprovalStatus == WorkLogApprovalStatus.Pending)
+                .SumAsync(w => (decimal?)w.HoursSpent, cancellationToken) ?? 0m;
+
+        var completionPercentage = relatedTaskIds.Count == 0
+            ? 0
+            : await _db.WorkTasks.AsNoTracking()
+                .Where(t => t.RelatedRequestId == request.Id)
+                .MaxAsync(t => (int?)t.CompletionPercentage, cancellationToken) ?? 0;
+
+        var estimatedHours = current?.EstimatedHours ?? 0m;
+        var isAssignmentMember = await IsCurrentAssignmentMemberAsync(request, cancellationToken);
+        var canRefer = await CanReferAsync(request, cancellationToken);
+        var allowedTargets = await ComputeAllowedTargetsAsync(request, cancellationToken);
+        var canApproveWork = CanApproveWork;
+
+        // Performance is logged on the task created by the referral, so a request without one has
+        // nothing to log against; hide the action instead of letting it fail server-side.
+        var canLogWork = IsStaff &&
+                         relatedTaskIds.Count > 0 &&
+                         request.Status is not (ServiceRequestStatus.Closed or ServiceRequestStatus.Rejected) &&
+                         (canApproveWork || isAssignmentMember);
+
         // Requesters must never receive internal staff notes.
         var comments = request.Comments
             .Where(c => IsStaff || !c.IsInternal)
@@ -454,6 +672,34 @@ public class ServiceRequestService : IServiceRequestService
             ClosedAt = request.ClosedAt,
             CurrentAssigneeName = ResolveAssigneeName(current?.AssignedToUserId, current?.AssignedToTeamId, users, teamNames),
             AssignmentDueAt = current?.DueAt,
+            VisitDate = request.VisitDate,
+            CurrentAssignedUserId = current?.AssignedToUserId,
+            CurrentAssignedTeamId = current?.AssignedToTeamId,
+            EstimatedHours = estimatedHours,
+            ApprovedHours = approvedHours,
+            PendingHours = pendingHours,
+            EffortProgressPercent = estimatedHours <= 0
+                ? null
+                : Math.Round(approvedHours / estimatedHours * 100m, 1),
+            CompletionPercentage = completionPercentage,
+            CanAssign = canRefer &&
+                        request.Status is not (ServiceRequestStatus.Closed or
+                            ServiceRequestStatus.Rejected or
+                            ServiceRequestStatus.Resolved or
+                            ServiceRequestStatus.NeedInformation),
+            CanAccept = request.Status == ServiceRequestStatus.Assigned &&
+                        current is not null &&
+                        !current.AcceptedAt.HasValue &&
+                        isAssignmentMember,
+            CanLogWork = canLogWork,
+            CanApproveWork = canApproveWork,
+            CanChangeStatus = allowedTargets.Count > 0,
+            CanReturnToHigher = (canApproveWork || isAssignmentMember) &&
+                                current is not null &&
+                                request.Status is ServiceRequestStatus.Assigned
+                                    or ServiceRequestStatus.InProgress
+                                    or ServiceRequestStatus.OnHold,
+            AllowedTargetStatuses = allowedTargets,
             Assignments = request.Assignments
                 .OrderByDescending(a => a.AssignedAt)
                 .Select(a => new RequestAssignmentDto
@@ -465,6 +711,7 @@ public class ServiceRequestService : IServiceRequestService
                     AssignedByName = users.TryGetValue(a.AssignedByUserId, out var by) ? by.FullName : string.Empty,
                     AssignedAt = a.AssignedAt,
                     DueAt = a.DueAt,
+                    EstimatedHours = a.EstimatedHours,
                     Note = a.Note,
                     AcceptedAt = a.AcceptedAt,
                     CompletedAt = a.CompletedAt,
@@ -483,51 +730,177 @@ public class ServiceRequestService : IServiceRequestService
                     Note = h.Note,
                     CreatedAt = h.CreatedAt
                 }).ToList(),
-            RelatedTaskIds = await _db.WorkTasks.AsNoTracking()
-                .Where(t => t.RelatedRequestId == request.Id)
-                .Select(t => t.Id)
-                .ToListAsync(cancellationToken)
+            RelatedTaskIds = relatedTaskIds
         };
     }
 
-    private void EnsureCanView(ServiceRequest request)
+    private async Task EnsureCanViewAsync(ServiceRequest request, CancellationToken cancellationToken)
     {
-        if (IsStaff)
-        {
-            return;
-        }
-
-        if (request.RequesterId != CurrentUserId)
+        var scope = await DataScope.ResolveAsync(_db, _currentUser, cancellationToken);
+        if (!scope.AllowsRequest(request, CurrentUserId))
         {
             throw new ForbiddenAccessException("دسترسی به این درخواست مجاز نیست.");
         }
     }
 
-    private void EnsureReviewer()
+    private async Task EnsureCanReferAsync(ServiceRequest request, CancellationToken cancellationToken)
     {
-        if (!IsReviewer)
-        {
-            throw new ForbiddenAccessException("ارجاع درخواست تنها برای رئیس اداره یا مدیر سامانه مجاز است.");
-        }
-    }
-
-    private void EnsureCanChangeStatus(ServiceRequest request)
-    {
-        if (IsReviewer || IsSupervisor)
+        if (await CanReferAsync(request, cancellationToken))
         {
             return;
         }
 
-        var target = request.Status;
-        var assignedToMe = request.Assignments.Any(a =>
-            a.IsCurrent && (a.AssignedToUserId == CurrentUserId || a.AssignedToTeamId != null));
+        throw new ForbiddenAccessException(
+            "ارجاع این درخواست تنها برای رئیس اداره، مدیر سامانه یا سرگروه گروه جاری مجاز است.");
+    }
 
-        if (assignedToMe && target is ServiceRequestStatus.InProgress or ServiceRequestStatus.Resolved or ServiceRequestStatus.OnHold)
+    private async Task<bool> CanReferAsync(ServiceRequest request, CancellationToken cancellationToken)
+    {
+        if (IsReviewer)
+        {
+            return true;
+        }
+
+        if (!IsStaff)
+        {
+            return false;
+        }
+
+        var current = request.Assignments.FirstOrDefault(a => a.IsCurrent);
+        if (current?.AssignedToTeamId is null)
+        {
+            return false;
+        }
+
+        return await _db.TeamMembers.AnyAsync(
+            m => m.TeamId == current.AssignedToTeamId.Value &&
+                 m.UserId == CurrentUserId &&
+                 m.IsLeader &&
+                 m.IsActive,
+            cancellationToken);
+    }
+
+    private async Task<bool> IsCurrentAssignmentMemberAsync(ServiceRequest request, CancellationToken cancellationToken)
+    {
+        var current = request.Assignments.FirstOrDefault(a => a.IsCurrent);
+        if (current is null)
+        {
+            return false;
+        }
+
+        if (current.AssignedToUserId.HasValue)
+        {
+            return current.AssignedToUserId == CurrentUserId;
+        }
+
+        if (current.AssignedToTeamId is null || (!IsSupervisor && !IsReviewer))
+        {
+            return false;
+        }
+
+        return await _db.TeamMembers.AnyAsync(
+            m => m.TeamId == current.AssignedToTeamId.Value && m.UserId == CurrentUserId && m.IsActive,
+            cancellationToken);
+    }
+
+    private async Task EnsureCanChangeStatusAsync(
+        ServiceRequest request,
+        ServiceRequestStatus target,
+        CancellationToken cancellationToken)
+    {
+        if (IsReviewer)
+        {
+            return;
+        }
+
+        // Rejection is an intake decision; do not let a supervisor or expert bypass it from the UI.
+        if (target == ServiceRequestStatus.Rejected)
+        {
+            throw new ForbiddenAccessException("رد درخواست تنها برای رئیس اداره یا مدیر سامانه مجاز است.");
+        }
+
+        if (IsSupervisor)
+        {
+            var scope = await DataScope.ResolveAsync(_db, _currentUser, cancellationToken);
+            if (scope.AllowsRequest(request, CurrentUserId))
+            {
+                return;
+            }
+
+            throw new ForbiddenAccessException("تغییر وضعیت این درخواست خارج از محدوده گروه شما مجاز نیست.");
+        }
+
+        var isAssigned = await IsCurrentAssignmentMemberAsync(request, cancellationToken);
+        var allowedForWorker = target is ServiceRequestStatus.InProgress
+            or ServiceRequestStatus.OnHold
+            or ServiceRequestStatus.Resolved
+            or ServiceRequestStatus.Closed
+            or ServiceRequestStatus.Reopened;
+
+        if (isAssigned && allowedForWorker)
         {
             return;
         }
 
         throw new ForbiddenAccessException("شما مجوز تغییر وضعیت این درخواست را ندارید.");
+    }
+
+    private async Task<IReadOnlyList<ServiceRequestStatus>> ComputeAllowedTargetsAsync(
+        ServiceRequest request,
+        CancellationToken cancellationToken)
+    {
+        var allowed = ServiceRequest.GetAllowedTargets(request.Status);
+
+        if (IsReviewer)
+        {
+            return allowed;
+        }
+
+        if (IsSupervisor)
+        {
+            return allowed.Where(target => target != ServiceRequestStatus.Rejected).ToList();
+        }
+
+        var isAssigned = await IsCurrentAssignmentMemberAsync(request, cancellationToken);
+        if (!isAssigned)
+        {
+            return Array.Empty<ServiceRequestStatus>();
+        }
+
+        var workerTargets = new[]
+        {
+            ServiceRequestStatus.InProgress,
+            ServiceRequestStatus.OnHold,
+            ServiceRequestStatus.Resolved,
+            ServiceRequestStatus.Closed,
+            ServiceRequestStatus.Reopened
+        };
+
+        return allowed.Where(workerTargets.Contains).ToList();
+    }
+
+    private async Task SyncTasksOnStatusAsync(ServiceRequest request, CancellationToken cancellationToken)
+    {
+        var tasks = await _db.WorkTasks
+            .Where(t => t.RelatedRequestId == request.Id)
+            .ToListAsync(cancellationToken);
+
+        foreach (var task in tasks)
+        {
+            switch (request.Status)
+            {
+                case ServiceRequestStatus.Resolved:
+                case ServiceRequestStatus.Closed:
+                    task.CompleteByRequest();
+                    break;
+                case ServiceRequestStatus.Reopened:
+                    task.ReopenByRequest();
+                    break;
+                case ServiceRequestStatus.InProgress:
+                    task.StartByRequest();
+                    break;
+            }
+        }
     }
 
     private static string ResolveAssigneeName(

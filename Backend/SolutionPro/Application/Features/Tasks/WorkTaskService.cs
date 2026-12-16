@@ -40,14 +40,15 @@ public class WorkTaskService : IWorkTaskService
         WorkTaskQuery query,
         CancellationToken cancellationToken)
     {
-        var tasks = _db.WorkTasks.AsNoTracking();
+        // Row-level scope mirrors reports/dashboard: managers see all tasks, supervisors see their
+        // active groups, experts see only tasks assigned directly to them or created by them, and
+        // other accounts see their own work.
+        var scope = await DataScope.ResolveAsync(_db, _currentUser, cancellationToken);
+        var tasks = scope.ApplyTaskScope(_db.WorkTasks.AsNoTracking(), CurrentUserId);
 
-        if (!CanManage || query.AssignedToMe)
+        if (query.AssignedToMe)
         {
-            tasks = tasks.Where(t => t.Assignments.Any(a =>
-                a.IsActive && (a.UserId == CurrentUserId ||
-                               (t.TeamId != null && _db.TeamMembers.Any(m =>
-                                   m.TeamId == t.TeamId && m.UserId == CurrentUserId && m.IsActive)))));
+            tasks = tasks.Where(t => t.Assignments.Any(a => a.IsActive && a.UserId == CurrentUserId));
         }
 
         if (query.Status.HasValue)
@@ -166,8 +167,14 @@ public class WorkTaskService : IWorkTaskService
             .FirstOrDefaultAsync(t => t.Id == id, cancellationToken)
             ?? throw new NotFoundException("وظیفه", id);
 
-        EnsureCanView(task);
+        await EnsureCanViewAsync(task, cancellationToken);
 
+        return await BuildDetailAsync(task, cancellationToken);
+    }
+
+    private async Task<WorkTaskDetailDto> BuildDetailAsync(WorkTask task, CancellationToken cancellationToken)
+    {
+        var id = task.Id;
         var approvedHours = await _db.WorkLogs
             .Where(w => w.WorkTaskId == id && w.ApprovalStatus == WorkLogApprovalStatus.Approved)
             .SumAsync(w => (decimal?)w.HoursSpent, cancellationToken) ?? 0m;
@@ -242,6 +249,14 @@ public class WorkTaskService : IWorkTaskService
             throw new ForbiddenAccessException("ایجاد وظیفه تنها برای رئیس اداره، سرپرست یا مدیر سامانه مجاز است.");
         }
 
+        var scope = await ResolveScopeAsync(cancellationToken);
+        if (!scope.All &&
+            ((request.TeamId.HasValue && !scope.TeamIds.Contains(request.TeamId.Value)) ||
+             request.AssigneeIds.Any(id => !scope.UserIds.Contains(id))))
+        {
+            throw new ForbiddenAccessException("ایجاد وظیفه برای گروه یا کاربران خارج از محدوده دسترسی شما مجاز نیست.");
+        }
+
         if (request.RelatedRequestId.HasValue)
         {
             var requestExists = await _db.ServiceRequests
@@ -297,6 +312,47 @@ public class WorkTaskService : IWorkTaskService
         return await GetByIdAsync(task.Id, cancellationToken);
     }
 
+    public async Task<WorkTask> BuildForRequestReferralAsync(
+        Guid relatedRequestId,
+        string title,
+        string? description,
+        Guid? teamId,
+        Guid? assigneeUserId,
+        DateTime startDate,
+        DateTime dueDate,
+        decimal estimatedHours,
+        Priority priority,
+        CancellationToken cancellationToken)
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        var safeTitle = title.Length > 200 ? title[..200] : title;
+
+        var task = WorkTask.Create(
+            await NextTaskNumberAsync(now, cancellationToken),
+            safeTitle,
+            description,
+            CurrentUserId,
+            teamId,
+            relatedRequestId,
+            startDate,
+            dueDate,
+            estimatedHours,
+            priority);
+
+        if (assigneeUserId.HasValue)
+        {
+            task.AssignUser(assigneeUserId.Value, CurrentUserId, ResponsibilityType.Owner, now);
+        }
+        else
+        {
+            // A team referral without a named expert is still an assigned piece of work; without this
+            // the task would stay Draft and no team member could record progress against it.
+            task.EnsureAssigned();
+        }
+
+        return task;
+    }
+
     public async Task<WorkTaskDetailDto> UpdateAsync(
         Guid id,
         UpdateWorkTaskRequest request,
@@ -307,8 +363,16 @@ public class WorkTaskService : IWorkTaskService
             throw new ForbiddenAccessException("ویرایش وظیفه تنها برای مدیر یا سرپرست مجاز است.");
         }
 
-        var task = await _db.WorkTasks.FirstOrDefaultAsync(t => t.Id == id, cancellationToken)
+        var task = await _db.WorkTasks
+            .Include(t => t.Assignments)
+            .FirstOrDefaultAsync(t => t.Id == id, cancellationToken)
             ?? throw new NotFoundException("وظیفه", id);
+
+        var scope = await EnsureCanViewAsync(task, cancellationToken);
+        if (!scope.All && request.TeamId.HasValue && !scope.TeamIds.Contains(request.TeamId.Value))
+        {
+            throw new ForbiddenAccessException("ویرایش وظیفه به مقصد خارج از گروه‌های شما مجاز نیست.");
+        }
 
         if (request.TeamId.HasValue)
         {
@@ -353,6 +417,12 @@ public class WorkTaskService : IWorkTaskService
             .FirstOrDefaultAsync(t => t.Id == id, cancellationToken)
             ?? throw new NotFoundException("وظیفه", id);
 
+        var scope = await EnsureCanViewAsync(task, cancellationToken);
+        if (!scope.All && request.UserIds.Any(id => !scope.UserIds.Contains(id)))
+        {
+            throw new ForbiddenAccessException("تخصیص وظیفه به کاربران خارج از محدوده دسترسی شما مجاز نیست.");
+        }
+
         await EnsureAssigneesExistAsync(request.UserIds, cancellationToken);
 
         var now = _timeProvider.GetUtcNow().UtcDateTime;
@@ -381,10 +451,13 @@ public class WorkTaskService : IWorkTaskService
             .FirstOrDefaultAsync(t => t.Id == id, cancellationToken)
             ?? throw new NotFoundException("وظیفه", id);
 
+        await EnsureCanViewAsync(task, cancellationToken);
         task.RemoveAssignment(assignmentId);
         await _db.SaveChangesAsync(cancellationToken);
 
-        return await GetByIdAsync(task.Id, cancellationToken);
+        // Deactivating the last in-scope assignment may remove the task from the supervisor's list,
+        // but this write already succeeded; return its current state instead of failing with 403.
+        return await BuildDetailAsync(task, cancellationToken);
     }
 
     public async Task<WorkTaskDetailDto> ChangeStatusAsync(
@@ -397,6 +470,11 @@ public class WorkTaskService : IWorkTaskService
             .FirstOrDefaultAsync(t => t.Id == id, cancellationToken)
             ?? throw new NotFoundException("وظیفه", id);
 
+        if (CanManage)
+        {
+            await EnsureCanViewAsync(task, cancellationToken);
+        }
+
         // Experts may move their own tasks forward; only managers may verify or cancel.
         var isAssignedWorker = task.Assignments.Any(a => a.IsActive && a.UserId == CurrentUserId);
         var managerOnlyTarget = request.TargetStatus is WorkTaskStatus.Verified or WorkTaskStatus.Cancelled;
@@ -404,6 +482,12 @@ public class WorkTaskService : IWorkTaskService
         if (!CanManage && (!isAssignedWorker || managerOnlyTarget))
         {
             throw new ForbiddenAccessException("تغییر وضعیت این وظیفه مجاز نیست.");
+        }
+
+        // OnHold is used for "return to higher level"; it must never be an unexplained status change.
+        if (request.TargetStatus == WorkTaskStatus.OnHold && string.IsNullOrWhiteSpace(request.Reason))
+        {
+            throw new DomainException("ثبت دلیل برای عودت به رده بالاتر الزامی است.");
         }
 
         task.ChangeStatus(request.TargetStatus);
@@ -422,6 +506,11 @@ public class WorkTaskService : IWorkTaskService
             .FirstOrDefaultAsync(t => t.Id == id, cancellationToken)
             ?? throw new NotFoundException("وظیفه", id);
 
+        if (CanManage)
+        {
+            await EnsureCanViewAsync(task, cancellationToken);
+        }
+
         var isAssignedWorker = task.Assignments.Any(a => a.IsActive && a.UserId == CurrentUserId);
         if (!CanManage && !isAssignedWorker)
         {
@@ -434,21 +523,18 @@ public class WorkTaskService : IWorkTaskService
         return await GetByIdAsync(task.Id, cancellationToken);
     }
 
-    private void EnsureCanView(WorkTask task)
+    private Task<DataScope> ResolveScopeAsync(CancellationToken cancellationToken) =>
+        DataScope.ResolveAsync(_db, _currentUser, cancellationToken);
+
+    private async Task<DataScope> EnsureCanViewAsync(WorkTask task, CancellationToken cancellationToken)
     {
-        if (CanManage)
-        {
-            return;
-        }
-
-        var isAssigned = task.Assignments.Any(a => a.IsActive && a.UserId == CurrentUserId);
-        var isTeamMember = task.TeamId.HasValue &&
-                           _db.TeamMembers.Any(m => m.TeamId == task.TeamId && m.UserId == CurrentUserId && m.IsActive);
-
-        if (!isAssigned && !isTeamMember)
+        var scope = await ResolveScopeAsync(cancellationToken);
+        if (!scope.AllowsTask(task, CurrentUserId))
         {
             throw new ForbiddenAccessException("دسترسی به این وظیفه مجاز نیست.");
         }
+
+        return scope;
     }
 
     private async Task EnsureAssigneesExistAsync(IReadOnlyList<Guid> userIds, CancellationToken cancellationToken)

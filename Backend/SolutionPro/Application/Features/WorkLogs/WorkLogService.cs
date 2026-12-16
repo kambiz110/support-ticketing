@@ -5,6 +5,8 @@ using SolutionPro.Application.Common.Interfaces;
 using SolutionPro.Application.Common.Models;
 using SolutionPro.Domain.Common;
 using SolutionPro.Domain.Enums;
+using SolutionPro.Domain.Requests;
+using SolutionPro.Domain.Tasks;
 using SolutionPro.Domain.WorkLogs;
 
 namespace SolutionPro.Application.Features.WorkLogs;
@@ -37,16 +39,28 @@ public class WorkLogService : IWorkLogService
 
     public async Task<PagedResult<WorkLogDto>> GetListAsync(WorkLogQuery query, CancellationToken cancellationToken)
     {
+        var scope = await DataScope.ResolveAsync(_db, _currentUser, cancellationToken);
         var logs = _db.WorkLogs.AsNoTracking();
 
-        if (query.OnlyMine || (!CanApprove && !_currentUser.IsInRole(AppRoles.Auditor)))
+        if (query.OnlyMine)
         {
             logs = logs.Where(w => w.UserId == CurrentUserId);
+        }
+        else if (!scope.All)
+        {
+            // Supervisors still see logs of their active team members through scope.UserIds;
+            // experts only ever see their own logs, even on a request they are assigned to.
+            logs = scope.ApplyLogScope(logs);
         }
 
         if (query.WorkTaskId.HasValue)
         {
             logs = logs.Where(w => w.WorkTaskId == query.WorkTaskId.Value);
+        }
+
+        if (query.ServiceRequestId.HasValue)
+        {
+            logs = logs.Where(w => w.WorkTask.RelatedRequestId == query.ServiceRequestId.Value);
         }
 
         if (query.UserId.HasValue)
@@ -90,8 +104,9 @@ public class WorkLogService : IWorkLogService
                 w.ApprovedAt,
                 w.RejectionReason,
                 w.CreatedAt,
-                TaskNumber = _db.WorkTasks.Where(t => t.Id == w.WorkTaskId).Select(t => t.TaskNumber).FirstOrDefault() ?? string.Empty,
-                TaskTitle = _db.WorkTasks.Where(t => t.Id == w.WorkTaskId).Select(t => t.Title).FirstOrDefault() ?? string.Empty
+                TaskNumber = w.WorkTask.TaskNumber,
+                TaskTitle = w.WorkTask.Title,
+                ServiceRequestId = w.WorkTask.RelatedRequestId
             })
             .ToListAsync(cancellationToken);
 
@@ -108,6 +123,7 @@ public class WorkLogService : IWorkLogService
             {
                 Id = p.Id,
                 WorkTaskId = p.WorkTaskId,
+                ServiceRequestId = p.ServiceRequestId,
                 TaskNumber = p.TaskNumber,
                 TaskTitle = p.TaskTitle,
                 UserId = p.UserId,
@@ -133,15 +149,48 @@ public class WorkLogService : IWorkLogService
 
     public async Task<WorkLogDto> CreateAsync(CreateWorkLogRequest request, CancellationToken cancellationToken)
     {
-        var task = await _db.WorkTasks
-            .Include(t => t.Assignments)
-            .FirstOrDefaultAsync(t => t.Id == request.WorkTaskId, cancellationToken)
-            ?? throw new NotFoundException("وظیفه", request.WorkTaskId);
+        WorkTask task;
+        ServiceRequest? serviceRequest = null;
 
-        var isAssigned = task.Assignments.Any(a => a.IsActive && a.UserId == CurrentUserId);
-        if (!isAssigned && !CanApprove)
+        if (request.ServiceRequestId.HasValue)
         {
-            throw new ForbiddenAccessException("ثبت کارکرد تنها برای مسئولان همان وظیفه مجاز است.");
+            serviceRequest = await _db.ServiceRequests
+                .Include(r => r.Assignments)
+                .FirstOrDefaultAsync(r => r.Id == request.ServiceRequestId.Value, cancellationToken)
+                ?? throw new NotFoundException("درخواست خدمت", request.ServiceRequestId.Value);
+
+            if (serviceRequest.Status is ServiceRequestStatus.Closed or ServiceRequestStatus.Rejected)
+            {
+                throw new DomainException("برای درخواست بسته یا ردشده نمی‌توان عملکرد ثبت کرد.");
+            }
+
+            task = await FindRequestTaskAsync(serviceRequest.Id, cancellationToken);
+            await EnsureCanLogForRequestAsync(serviceRequest, task, cancellationToken);
+        }
+        else
+        {
+            task = await _db.WorkTasks
+                .Include(t => t.Assignments)
+                .FirstOrDefaultAsync(t => t.Id == request.WorkTaskId, cancellationToken)
+                ?? throw new NotFoundException("وظیفه", request.WorkTaskId);
+
+            var isAssigned = task.Assignments.Any(a => a.IsActive && a.UserId == CurrentUserId);
+
+            if (!isAssigned && !CanApprove)
+            {
+                throw new ForbiddenAccessException(
+                    "ثبت کارکرد تنها برای مسئولان وظیفه مجاز است.");
+            }
+
+            if (!isAssigned)
+            {
+                var scope = await DataScope.ResolveAsync(_db, _currentUser, cancellationToken);
+                if (!scope.AllowsTask(task, CurrentUserId))
+                {
+                    throw new ForbiddenAccessException(
+                        "ثبت کارکرد برای این وظیفه خارج از محدوده دسترسی شما مجاز نیست.");
+                }
+            }
         }
 
         if (task.Status is WorkTaskStatus.Cancelled or WorkTaskStatus.Verified)
@@ -161,10 +210,28 @@ public class WorkLogService : IWorkLogService
 
         _db.WorkLogs.Add(log);
 
-        // The first real work report starts the task, keeping the task status in step with reality.
-        if (task.Status is WorkTaskStatus.Draft or WorkTaskStatus.Assigned or WorkTaskStatus.Accepted)
+        // The first real work report starts the task and the request, keeping status in step with reality.
+        task.StartByRequest();
+
+        if (serviceRequest is not null)
         {
-            task.ChangeStatus(WorkTaskStatus.InProgress);
+            var fromStatus = serviceRequest.Status;
+
+            if (serviceRequest.Status is ServiceRequestStatus.Assigned or ServiceRequestStatus.Reopened)
+            {
+                serviceRequest.TransitionTo(ServiceRequestStatus.InProgress, CurrentUserId, now);
+            }
+
+            _db.RequestHistories.Add(new RequestHistory
+            {
+                ServiceRequestId = serviceRequest.Id,
+                Action = HistoryAction.WorkLogged,
+                FromStatus = fromStatus,
+                ToStatus = serviceRequest.Status,
+                PerformedByUserId = CurrentUserId,
+                Note = ComposeWorkLogNote(request.HoursSpent, request.Description),
+                CreatedAt = now
+            });
         }
 
         await _db.SaveChangesAsync(cancellationToken);
@@ -180,6 +247,18 @@ public class WorkLogService : IWorkLogService
         if (log.UserId != CurrentUserId && !CanApprove)
         {
             throw new ForbiddenAccessException("ویرایش گزارش کارکرد دیگران مجاز نیست.");
+        }
+
+        if (log.UserId != CurrentUserId)
+        {
+            var task = await _db.WorkTasks
+                .AsNoTracking()
+                .Include(t => t.Assignments)
+                .FirstOrDefaultAsync(t => t.Id == log.WorkTaskId, cancellationToken);
+            if (task is not null)
+            {
+                await EnsureReviewScopeAsync(task, log.UserId, cancellationToken);
+            }
         }
 
         var now = _timeProvider.GetUtcNow().UtcDateTime;
@@ -202,16 +281,34 @@ public class WorkLogService : IWorkLogService
             throw new ForbiddenAccessException("تأیید گزارش کارکرد خود مجاز نیست.");
         }
 
+        var task = await _db.WorkTasks
+            .Include(t => t.Assignments)
+            .FirstOrDefaultAsync(t => t.Id == log.WorkTaskId, cancellationToken);
+        if (task is not null)
+        {
+            await EnsureReviewScopeAsync(task, log.UserId, cancellationToken);
+        }
+
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         log.Approve(CurrentUserId, now);
 
-        // Approved progress is the authoritative completion percentage of the task.
-        if (log.CompletionPercentage.HasValue)
+        if (task is not null)
         {
-            var task = await _db.WorkTasks.FirstOrDefaultAsync(t => t.Id == log.WorkTaskId, cancellationToken);
-            if (task is not null && task.Status is not (WorkTaskStatus.Cancelled or WorkTaskStatus.Verified))
+            // Approved progress is the authoritative completion percentage of the task.
+            if (log.CompletionPercentage.HasValue &&
+                task.Status is not (WorkTaskStatus.Cancelled or WorkTaskStatus.Verified))
             {
                 task.SetCompletionPercentage(log.CompletionPercentage.Value);
+            }
+
+            if (task.RelatedRequestId.HasValue)
+            {
+                await AddRequestHistoryAsync(
+                    task.RelatedRequestId.Value,
+                    HistoryAction.WorkLogApproved,
+                    $"تأیید {log.HoursSpent:0.##} ساعت کارکرد",
+                    now,
+                    cancellationToken);
             }
         }
 
@@ -232,8 +329,27 @@ public class WorkLogService : IWorkLogService
             throw new ForbiddenAccessException("بررسی گزارش کارکرد خود مجاز نیست.");
         }
 
+        var task = await _db.WorkTasks
+            .AsNoTracking()
+            .Include(t => t.Assignments)
+            .FirstOrDefaultAsync(t => t.Id == log.WorkTaskId, cancellationToken);
+        if (task is not null)
+        {
+            await EnsureReviewScopeAsync(task, log.UserId, cancellationToken);
+        }
+
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         log.Reject(CurrentUserId, request.Reason, now);
+
+        if (task?.RelatedRequestId.HasValue == true)
+        {
+            await AddRequestHistoryAsync(
+                task.RelatedRequestId.Value,
+                HistoryAction.WorkLogRejected,
+                $"رد {log.HoursSpent:0.##} ساعت کارکرد: {request.Reason}",
+                now,
+                cancellationToken);
+        }
 
         await _db.SaveChangesAsync(cancellationToken);
 
@@ -244,10 +360,15 @@ public class WorkLogService : IWorkLogService
     {
         var task = await _db.WorkTasks
             .AsNoTracking()
-            .Where(t => t.Id == workTaskId)
-            .Select(t => new { t.Id, t.EstimatedHours, t.CompletionPercentage })
-            .FirstOrDefaultAsync(cancellationToken)
+            .Include(t => t.Assignments)
+            .FirstOrDefaultAsync(t => t.Id == workTaskId, cancellationToken)
             ?? throw new NotFoundException("وظیفه", workTaskId);
+
+        var scope = await DataScope.ResolveAsync(_db, _currentUser, cancellationToken);
+        if (!scope.AllowsTask(task, CurrentUserId))
+        {
+            throw new ForbiddenAccessException("دسترسی به این وظیفه مجاز نیست.");
+        }
 
         var approved = await _db.WorkLogs
             .Where(w => w.WorkTaskId == workTaskId && w.ApprovalStatus == WorkLogApprovalStatus.Approved)
@@ -270,12 +391,105 @@ public class WorkLogService : IWorkLogService
         };
     }
 
+    /// <summary>
+    /// The request itself has no work-log column: performance is recorded on the task created when the
+    /// request is referred. Reuse the newest non-cancelled task so one request keeps a single ledger.
+    /// </summary>
+    private async Task<WorkTask> FindRequestTaskAsync(Guid serviceRequestId, CancellationToken cancellationToken)
+    {
+        var task = await _db.WorkTasks
+            .Include(t => t.Assignments)
+            .Where(t => t.RelatedRequestId == serviceRequestId && t.Status != WorkTaskStatus.Cancelled)
+            .OrderByDescending(t => t.CreatedAt)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (task is null)
+        {
+            throw new DomainException("برای این درخواست وظیفه‌ای ثبت نشده و امکان ثبت عملکرد وجود ندارد.");
+        }
+
+        return task;
+    }
+
+    private async Task EnsureCanLogForRequestAsync(
+        ServiceRequest request,
+        WorkTask task,
+        CancellationToken cancellationToken)
+    {
+        if (CanApprove)
+        {
+            var scope = await DataScope.ResolveAsync(_db, _currentUser, cancellationToken);
+            if (scope.All || scope.AllowsRequest(request, CurrentUserId))
+            {
+                return;
+            }
+
+            throw new ForbiddenAccessException("ثبت عملکرد برای این درخواست خارج از محدوده دسترسی شما مجاز نیست.");
+        }
+
+        var current = request.Assignments.FirstOrDefault(a => a.IsCurrent);
+        if (current?.AssignedToUserId == CurrentUserId)
+        {
+            return;
+        }
+
+        // A direct task assignment outside the request referral still counts as a legitimate worker.
+        if (task.Assignments.Any(a => a.IsActive && a.UserId == CurrentUserId))
+        {
+            return;
+        }
+
+        throw new ForbiddenAccessException("ثبت عملکرد برای این درخواست تنها برای مسئولان آن مجاز است.");
+    }
+
+    private static string ComposeWorkLogNote(decimal hours, string description)
+    {
+        var note = $"ثبت {hours:0.##} ساعت کارکرد: {description.Trim()}";
+        return note.Length <= 2000 ? note : note[..2000];
+    }
+
+    private async Task AddRequestHistoryAsync(
+        Guid serviceRequestId,
+        HistoryAction action,
+        string note,
+        DateTime now,
+        CancellationToken cancellationToken)
+    {
+        var status = await _db.ServiceRequests
+            .AsNoTracking()
+            .Where(r => r.Id == serviceRequestId)
+            .Select(r => (ServiceRequestStatus?)r.Status)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        _db.RequestHistories.Add(new RequestHistory
+        {
+            ServiceRequestId = serviceRequestId,
+            Action = action,
+            FromStatus = status,
+            ToStatus = status,
+            PerformedByUserId = CurrentUserId,
+            Note = note.Length <= 2000 ? note : note[..2000],
+            CreatedAt = now
+        });
+    }
+
     private void EnsureApprover()
     {
         if (!CanApprove)
         {
             throw new ForbiddenAccessException("تأیید یا رد گزارش کارکرد تنها برای مدیر یا سرپرست مجاز است.");
         }
+    }
+
+    private async Task EnsureReviewScopeAsync(WorkTask task, Guid logUserId, CancellationToken cancellationToken)
+    {
+        var scope = await DataScope.ResolveAsync(_db, _currentUser, cancellationToken);
+        if (scope.All || scope.UserIds.Contains(logUserId) || scope.AllowsTask(task, CurrentUserId))
+        {
+            return;
+        }
+
+        throw new ForbiddenAccessException("بررسی گزارش کارکرد این وظیفه خارج از محدوده دسترسی شما مجاز نیست.");
     }
 
     private async Task<WorkLogDto> BuildDtoAsync(Guid id, CancellationToken cancellationToken)
@@ -287,7 +501,7 @@ public class WorkLogService : IWorkLogService
         var task = await _db.WorkTasks
             .AsNoTracking()
             .Where(t => t.Id == log.WorkTaskId)
-            .Select(t => new { t.TaskNumber, t.Title })
+            .Select(t => new { t.TaskNumber, t.Title, t.RelatedRequestId })
             .FirstAsync(cancellationToken);
 
         var users = await _users.GetByIdsAsync(
@@ -300,6 +514,7 @@ public class WorkLogService : IWorkLogService
         {
             Id = log.Id,
             WorkTaskId = log.WorkTaskId,
+            ServiceRequestId = task.RelatedRequestId,
             TaskNumber = task.TaskNumber,
             TaskTitle = task.Title,
             UserId = log.UserId,

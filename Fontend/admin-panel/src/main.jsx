@@ -8,6 +8,7 @@ import LoginPage from './features/auth/LoginPage'
 import RegisterPage from './features/auth/RegisterPage'
 import RequireAuth from './features/auth/RequireAuth'
 import DashboardPage from './features/dashboard/DashboardPage'
+import CurrentActionsPage from './features/current-actions/CurrentActionsPage'
 import RequestsPage from './features/requests/RequestsPage'
 import RequestDetailPage from './features/requests/RequestDetailPage'
 import TasksPage from './features/tasks/TasksPage'
@@ -20,6 +21,7 @@ import SkillsPage from './features/skills/SkillsPage'
 import UsersPage from './features/users/UsersPage'
 import UserDetailPage from './features/users/UserDetailPage'
 import TeamsPage from './features/teams/TeamsPage'
+import ServiceCatalogPage from './features/catalog/ServiceCatalogPage'
 import RolesPage from './features/roles/RolesPage'
 import './styles/fonts.css'
 import './styles/main.css'
@@ -39,6 +41,7 @@ createRoot(document.getElementById('root')).render(
             }
           >
             <Route index element={<DashboardPage />} />
+            <Route path="current-actions" element={<CurrentActionsPage />} />
             <Route path="requests" element={<RequestsPage />} />
             <Route path="requests/:id" element={<RequestDetailPage />} />
             <Route path="tasks" element={<TasksPage />} />
@@ -52,6 +55,7 @@ createRoot(document.getElementById('root')).render(
             <Route path="users/:id" element={<UserDetailPage />} />
             <Route path="roles" element={<RolesPage />} />
             <Route path="teams" element={<TeamsPage />} />
+            <Route path="service-catalog" element={<ServiceCatalogPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Routes>

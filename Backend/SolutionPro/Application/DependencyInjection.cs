@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using SolutionPro.Application.Common.Interfaces;
 using SolutionPro.Application.Features.Catalog;
+using SolutionPro.Application.Features.CurrentActions;
 using SolutionPro.Application.Features.Dashboard;
 using SolutionPro.Application.Features.Organization;
 using SolutionPro.Application.Features.ServiceRequests;
@@ -20,6 +21,7 @@ public static class DependencyInjection
         services.AddScoped<IWorkTaskService, WorkTaskService>();
         services.AddScoped<IWorkLogService, WorkLogService>();
         services.AddScoped<IDashboardService, DashboardService>();
+        services.AddScoped<ICurrentActionService, CurrentActionService>();
         services.AddScoped<IPositionService, PositionService>();
         services.AddScoped<IUserSkillService, UserSkillService>();
 

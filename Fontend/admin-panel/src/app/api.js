@@ -70,20 +70,31 @@ export const api = createApi({
       query: () => '/dashboard/summary',
       providesTags: ['Summary'],
     }),
+    getCurrentActions: builder.query({
+      query: (params = {}) => ({ url: '/current-actions', params }),
+      providesTags: ['Summary'],
+    }),
     getWorkload: builder.query({
       query: () => '/dashboard/workload',
       providesTags: ['Summary'],
     }),
     getRequestStats: builder.query({
-      query: ({ fromDate, toDate } = {}) => ({
+      query: (params = {}) => ({
         url: '/reports/requests',
-        params: { fromDate, toDate },
+        params,
       }),
       providesTags: ['Summary'],
     }),
     getTaskEffortReport: builder.query({
-      query: () => '/reports/workload',
+      query: (params = {}) => ({
+        url: '/reports/workload',
+        params,
+      }),
       providesTags: ['Summary'],
+    }),
+    getReportUsers: builder.query({
+      query: () => '/reports/users',
+      providesTags: ['User'],
     }),
 
     getRequests: builder.query({
@@ -100,15 +111,23 @@ export const api = createApi({
     }),
     assignRequest: builder.mutation({
       query: ({ id, ...body }) => ({ url: `/service-requests/${id}/assign`, method: 'POST', body }),
-      invalidatesTags: ['Request', 'Summary'],
+      invalidatesTags: ['Request', 'Task', 'Summary'],
     }),
     changeRequestStatus: builder.mutation({
       query: ({ id, ...body }) => ({ url: `/service-requests/${id}/status`, method: 'POST', body }),
       invalidatesTags: ['Request', 'Summary'],
     }),
+    returnRequestToHigher: builder.mutation({
+      query: ({ id, reason }) => ({
+        url: `/service-requests/${id}/return-higher`,
+        method: 'POST',
+        params: { reason },
+      }),
+      invalidatesTags: ['Request', 'Task', 'Summary'],
+    }),
     acceptRequest: builder.mutation({
       query: (id) => ({ url: `/service-requests/${id}/accept`, method: 'POST' }),
-      invalidatesTags: ['Request'],
+      invalidatesTags: ['Request', 'Task', 'Summary'],
     }),
     addRequestComment: builder.mutation({
       query: ({ id, ...body }) => ({ url: `/service-requests/${id}/comments`, method: 'POST', body }),
@@ -129,7 +148,7 @@ export const api = createApi({
     }),
     updateTask: builder.mutation({
       query: ({ id, ...body }) => ({ url: `/tasks/${id}`, method: 'PUT', body }),
-      invalidatesTags: ['Task'],
+      invalidatesTags: ['Task', 'Summary'],
     }),
     assignTask: builder.mutation({
       query: ({ id, ...body }) => ({ url: `/tasks/${id}/assignments`, method: 'POST', body }),
@@ -150,15 +169,15 @@ export const api = createApi({
     }),
     createWorkLog: builder.mutation({
       query: (body) => ({ url: '/work-logs', method: 'POST', body }),
-      invalidatesTags: ['WorkLog', 'Task', 'Summary'],
+      invalidatesTags: ['WorkLog', 'Task', 'Request', 'Summary'],
     }),
     approveWorkLog: builder.mutation({
       query: (id) => ({ url: `/work-logs/${id}/approve`, method: 'POST' }),
-      invalidatesTags: ['WorkLog', 'Task', 'Summary'],
+      invalidatesTags: ['WorkLog', 'Task', 'Request', 'Summary'],
     }),
     rejectWorkLog: builder.mutation({
       query: ({ id, ...body }) => ({ url: `/work-logs/${id}/reject`, method: 'POST', body }),
-      invalidatesTags: ['WorkLog', 'Task', 'Summary'],
+      invalidatesTags: ['WorkLog', 'Task', 'Request', 'Summary'],
     }),
 
     getCategories: builder.query({
@@ -168,6 +187,30 @@ export const api = createApi({
     getTypes: builder.query({
       query: (params) => ({ url: '/service-types', params }),
       providesTags: ['Catalog'],
+    }),
+    createCategory: builder.mutation({
+      query: (body) => ({ url: '/service-categories', method: 'POST', body }),
+      invalidatesTags: ['Catalog'],
+    }),
+    updateCategory: builder.mutation({
+      query: ({ id, ...body }) => ({ url: `/service-categories/${id}`, method: 'PUT', body }),
+      invalidatesTags: ['Catalog'],
+    }),
+    deleteCategory: builder.mutation({
+      query: (id) => ({ url: `/service-categories/${id}`, method: 'DELETE' }),
+      invalidatesTags: ['Catalog'],
+    }),
+    createServiceType: builder.mutation({
+      query: (body) => ({ url: '/service-types', method: 'POST', body }),
+      invalidatesTags: ['Catalog'],
+    }),
+    updateServiceType: builder.mutation({
+      query: ({ id, ...body }) => ({ url: `/service-types/${id}`, method: 'PUT', body }),
+      invalidatesTags: ['Catalog'],
+    }),
+    deleteServiceType: builder.mutation({
+      query: (id) => ({ url: `/service-types/${id}`, method: 'DELETE' }),
+      invalidatesTags: ['Catalog'],
     }),
     getTeams: builder.query({
       query: (params) => ({ url: '/teams', params }),
@@ -200,6 +243,10 @@ export const api = createApi({
     getUnits: builder.query({
       query: (includeInactive) => ({ url: '/organizational-units', params: { includeInactive } }),
       providesTags: ['OrgUnit'],
+    }),
+    // Anonymous list used by the public registration form (registration runs before login).
+    getPublicOrganizationalUnits: builder.query({
+      query: () => '/public/organizational-units',
     }),
     createOrgUnit: builder.mutation({
       query: (body) => ({ url: '/organizational-units', method: 'POST', body }),
@@ -320,14 +367,17 @@ export const {
   useRegisterMutation,
   useMeQuery,
   useGetSummaryQuery,
+  useGetCurrentActionsQuery,
   useGetWorkloadQuery,
   useGetRequestStatsQuery,
   useGetTaskEffortReportQuery,
+  useGetReportUsersQuery,
   useGetRequestsQuery,
   useGetRequestQuery,
   useCreateRequestMutation,
   useAssignRequestMutation,
   useChangeRequestStatusMutation,
+  useReturnRequestToHigherMutation,
   useAcceptRequestMutation,
   useAddRequestCommentMutation,
   useGetTasksQuery,
@@ -342,6 +392,12 @@ export const {
   useRejectWorkLogMutation,
   useGetCategoriesQuery,
   useGetTypesQuery,
+  useCreateCategoryMutation,
+  useUpdateCategoryMutation,
+  useDeleteCategoryMutation,
+  useCreateServiceTypeMutation,
+  useUpdateServiceTypeMutation,
+  useDeleteServiceTypeMutation,
   useGetTeamsQuery,
   useGetTeamQuery,
   useCreateTeamMutation,
@@ -350,6 +406,7 @@ export const {
   useAddTeamMemberMutation,
   useRemoveTeamMemberMutation,
   useGetUnitsQuery,
+  useGetPublicOrganizationalUnitsQuery,
   useCreateOrgUnitMutation,
   useUpdateOrgUnitMutation,
   useDeleteOrgUnitMutation,

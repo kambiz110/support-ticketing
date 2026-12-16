@@ -1,7 +1,6 @@
 import { useSelector } from 'react-redux'
 import { Link } from 'react-router-dom'
 import {
-  useGetRequestsQuery,
   useGetSummaryQuery,
   useGetWorkloadQuery,
 } from '../../app/api'
@@ -9,23 +8,37 @@ import { selectHasRole } from '../auth/authSlice'
 import { Card, ErrorAlert, Spinner, Stat, Badge } from '../../components/ui'
 import { PRIORITY, REQUEST_STATUS } from '../../lib/statusMaps'
 import { formatDate, formatNumber, formatHours } from '../../lib/format'
+import CurrentActionsDashboardCard from '../current-actions/CurrentActionsDashboardCard'
 
 const STAFF = ['SystemAdministrator', 'ITManager', 'ITSupervisor', 'ITExpert', 'Auditor']
 const SUPERVISORS = ['SystemAdministrator', 'ITManager', 'ITSupervisor']
+const MANAGERS = ['SystemAdministrator', 'ITManager']
+const IT_ROLES = ['SystemAdministrator', 'ITManager', 'ITSupervisor', 'ITExpert']
 
 export default function DashboardPage() {
   const user = useSelector((state) => state.auth.user)
+  const roles = user?.roles ?? []
   const isStaff = useSelector((state) => selectHasRole(state, STAFF))
   const canSeeWorkload = useSelector((state) => selectHasRole(state, SUPERVISORS))
+  const isManager = roles.some((role) => MANAGERS.includes(role))
+  const isSupervisor = roles.includes('ITSupervisor')
+  const isItStaff = roles.some((role) => IT_ROLES.includes(role))
 
   const summary = useGetSummaryQuery()
-  const requests = useGetRequestsQuery({ page: 1, pageSize: 5 })
   const workload = useGetWorkloadQuery(undefined, { skip: !canSeeWorkload })
 
   if (summary.isLoading) return <Spinner />
   if (summary.error) return <ErrorAlert error={summary.error} />
 
   const s = summary.data
+  const recentRequests = s.recentRequests ?? []
+  const scopeNote = isManager
+    ? null
+    : isSupervisor
+      ? 'اعداد این داشبورد محدود به عملکرد شما و گروه‌تان است.'
+      : roles.includes('ITExpert')
+        ? 'اعداد این داشبورد محدود به عملکرد خود شماست.'
+        : null
 
   return (
     <>
@@ -34,6 +47,7 @@ export default function DashboardPage() {
           <h1>داشبورد</h1>
           <p className="subtitle">
             {user?.fullName} — نمایی از وضعیت درخواست‌ها، وظایف و نفرساعت
+            {scopeNote ? ` — ${scopeNote}` : ''}
           </p>
         </div>
         <Link className="btn btn-soft" to="/requests">
@@ -67,6 +81,8 @@ export default function DashboardPage() {
         />
       </div>
 
+      {isItStaff ? <CurrentActionsDashboardCard /> : null}
+
       <div className="grid grid-2">
         <Card
           title="آخرین درخواست‌ها"
@@ -76,9 +92,7 @@ export default function DashboardPage() {
             </Link>
           }
         >
-          {requests.isLoading ? (
-            <Spinner />
-          ) : requests.data?.items?.length ? (
+          {recentRequests.length ? (
             <div className="table-wrap">
               <table className="data">
                 <thead>
@@ -91,7 +105,7 @@ export default function DashboardPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {requests.data.items.map((item) => (
+                  {recentRequests.map((item) => (
                     <tr key={item.id}>
                       <td>
                         <Link to={`/requests/${item.id}`}>{item.requestNumber}</Link>
