@@ -7,6 +7,8 @@ public sealed record UserSummaryDto
     public Guid Id { get; init; }
     public string UserName { get; init; } = string.Empty;
     public string FullName { get; init; } = string.Empty;
+    public string? PersonnelNumber { get; init; }
+    public string? Rank { get; init; }
     public string? Email { get; init; }
     public Guid? OrganizationalUnitId { get; init; }
     public string? OrganizationalUnitName { get; init; }
@@ -20,6 +22,7 @@ public sealed class UserQuery : PageQuery
 {
     public Guid? OrganizationalUnitId { get; init; }
     public string? Role { get; init; }
+    public Guid? SkillId { get; init; }
     public bool? IsActive { get; init; }
 }
 
@@ -27,7 +30,8 @@ public sealed record CreateUserRequest
 {
     public string UserName { get; init; } = string.Empty;
     public string FullName { get; init; } = string.Empty;
-    public string? Email { get; init; }
+    public string? PersonnelNumber { get; init; }
+    public string? Rank { get; init; }
     public string Password { get; init; } = string.Empty;
     public Guid? OrganizationalUnitId { get; init; }
     public Guid? PositionId { get; init; }
@@ -37,7 +41,8 @@ public sealed record CreateUserRequest
 public sealed record UpdateUserRequest
 {
     public string FullName { get; init; } = string.Empty;
-    public string? Email { get; init; }
+    public string? PersonnelNumber { get; init; }
+    public string? Rank { get; init; }
     public Guid? OrganizationalUnitId { get; init; }
     public Guid? PositionId { get; init; }
     public bool IsActive { get; init; } = true;

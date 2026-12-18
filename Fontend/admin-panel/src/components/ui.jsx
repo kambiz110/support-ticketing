@@ -30,9 +30,9 @@ export function Stat({ label: text, value, note }) {
   )
 }
 
-export function Field({ label: text, hint, icon, children }) {
+export function Field({ label: text, hint, icon, className = '', style, children }) {
   return (
-    <div className="field">
+    <div className={`field${className ? ` ${className}` : ''}`} style={style}>
       <label>
         {icon ? <Icon name={icon} size={15} className="field-icon" /> : null}
         {text}

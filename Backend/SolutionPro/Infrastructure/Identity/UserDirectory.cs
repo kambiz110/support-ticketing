@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using SolutionPro.Application.Common.Authorization;
 using SolutionPro.Application.Common.Exceptions;
+using SolutionPro.Application.Common.Identity;
 using SolutionPro.Application.Common.Interfaces;
 using SolutionPro.Application.Common.Models;
 using SolutionPro.Domain.Common;
@@ -15,17 +16,20 @@ public class UserDirectory : IUserDirectory
     private readonly AppDbContext _db;
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly RoleManager<IdentityRole<Guid>> _roleManager;
+    private readonly IPasswordValidator<ApplicationUser> _passwordValidator;
     private readonly TimeProvider _timeProvider;
 
     public UserDirectory(
         AppDbContext db,
         UserManager<ApplicationUser> userManager,
         RoleManager<IdentityRole<Guid>> roleManager,
+        IPasswordValidator<ApplicationUser> passwordValidator,
         TimeProvider timeProvider)
     {
         _db = db;
         _userManager = userManager;
         _roleManager = roleManager;
+        _passwordValidator = passwordValidator;
         _timeProvider = timeProvider;
     }
 
@@ -37,7 +41,8 @@ public class UserDirectory : IUserDirectory
         {
             var search = query.Search.Trim();
             users = users.Where(u => u.FullName.Contains(search) ||
-                                     (u.UserName != null && u.UserName.Contains(search)));
+                                     (u.UserName != null && u.UserName.Contains(search)) ||
+                                     (u.PersonnelNumber != null && u.PersonnelNumber.Contains(search)));
         }
 
         if (query.OrganizationalUnitId.HasValue)
@@ -57,6 +62,15 @@ public class UserDirectory : IUserDirectory
             users = users.Where(u => ids.Contains(u.Id));
         }
 
+        if (query.SkillId.HasValue)
+        {
+            var usersWithSkill = await _db.UserSkills
+                .Where(us => us.SkillId == query.SkillId.Value)
+                .Select(us => us.UserId)
+                .ToListAsync(cancellationToken);
+            users = users.Where(u => usersWithSkill.Contains(u.Id));
+        }
+
         var totalCount = await users.CountAsync(cancellationToken);
 
         var page = await users
@@ -68,6 +82,8 @@ public class UserDirectory : IUserDirectory
                 u.Id,
                 u.UserName,
                 u.FullName,
+                u.PersonnelNumber,
+                u.Rank,
                 u.Email,
                 u.OrganizationalUnitId,
                 UnitName = _db.OrganizationalUnits
@@ -93,6 +109,8 @@ public class UserDirectory : IUserDirectory
                 Id = user.Id,
                 UserName = user.UserName ?? string.Empty,
                 FullName = user.FullName,
+                PersonnelNumber = user.PersonnelNumber,
+                Rank = user.Rank,
                 Email = user.Email,
                 OrganizationalUnitId = user.OrganizationalUnitId,
                 OrganizationalUnitName = user.UnitName,
@@ -131,6 +149,8 @@ public class UserDirectory : IUserDirectory
             Id = user.Id,
             UserName = user.UserName ?? string.Empty,
             FullName = user.FullName,
+            PersonnelNumber = user.PersonnelNumber,
+            Rank = user.Rank,
             Email = user.Email,
             OrganizationalUnitId = user.OrganizationalUnitId,
             OrganizationalUnitName = unitName,
@@ -158,6 +178,8 @@ public class UserDirectory : IUserDirectory
                 Id = u.Id,
                 UserName = u.UserName ?? string.Empty,
                 FullName = u.FullName,
+                PersonnelNumber = u.PersonnelNumber,
+                Rank = u.Rank,
                 Email = u.Email,
                 OrganizationalUnitId = u.OrganizationalUnitId,
                 IsActive = u.IsActive
@@ -176,10 +198,22 @@ public class UserDirectory : IUserDirectory
 
         await EnsureUnitExistsAsync(request.OrganizationalUnitId, cancellationToken);
 
+        var personnelNumber = NormalizePersonnelNumber(request.PersonnelNumber);
+        if (personnelNumber is null)
+        {
+            // Admin-created accounts must have a personnel number; legacy accounts created before
+            // this field existed stay blank until someone edits them.
+            throw new DomainException("شمار پرسنلی الزامی است.");
+        }
+
+        await EnsurePersonnelNumberAvailableAsync(personnelNumber, null, cancellationToken);
+
         var user = new ApplicationUser
         {
             UserName = request.UserName.Trim(),
-            Email = request.Email,
+            PersonnelNumber = personnelNumber,
+            Rank = NormalizeRank(request.Rank),
+            Email = personnelNumber is null ? null : PersonnelNumberRules.BuildEmail(personnelNumber),
             FullName = request.FullName.Trim(),
             OrganizationalUnitId = request.OrganizationalUnitId,
             PositionId = request.PositionId,
@@ -187,7 +221,16 @@ public class UserDirectory : IUserDirectory
             CreatedAt = _timeProvider.GetUtcNow().UtcDateTime
         };
 
-        var result = await _userManager.CreateAsync(user, request.Password);
+        IdentityResult result;
+        try
+        {
+            result = await _userManager.CreateAsync(user, request.Password);
+        }
+        catch (DbUpdateException)
+        {
+            throw new DomainException("این شمار پرسنلی یا نام کاربری قبلاً ثبت شده است.");
+        }
+
         if (!result.Succeeded)
         {
             throw new DomainException(string.Join(" ", result.Errors.Select(e => e.Description)));
@@ -214,6 +257,12 @@ public class UserDirectory : IUserDirectory
 
         await EnsureUnitExistsAsync(request.OrganizationalUnitId, cancellationToken);
 
+        var personnelNumber = NormalizePersonnelNumber(request.PersonnelNumber);
+        if (personnelNumber is not null)
+        {
+            await EnsurePersonnelNumberAvailableAsync(personnelNumber, user.Id, cancellationToken);
+        }
+
         var currentRoles = await _userManager.GetRolesAsync(user);
         var requestedRoles = request.Roles.Distinct().ToList();
         await EnsureRolesExistAsync(requestedRoles, cancellationToken);
@@ -226,12 +275,27 @@ public class UserDirectory : IUserDirectory
         }
 
         user.FullName = request.FullName.Trim();
-        user.Email = request.Email;
+        user.PersonnelNumber = personnelNumber;
+        user.Rank = NormalizeRank(request.Rank);
+        if (personnelNumber is not null)
+        {
+            // The email is always derived from the personnel number, never edited by the admin.
+            user.Email = PersonnelNumberRules.BuildEmail(personnelNumber);
+        }
         user.OrganizationalUnitId = request.OrganizationalUnitId;
         user.PositionId = request.PositionId;
         user.IsActive = request.IsActive;
 
-        var result = await _userManager.UpdateAsync(user);
+        IdentityResult result;
+        try
+        {
+            result = await _userManager.UpdateAsync(user);
+        }
+        catch (DbUpdateException)
+        {
+            throw new DomainException("این شمار پرسنلی قبلاً ثبت شده است.");
+        }
+
         if (!result.Succeeded)
         {
             throw new DomainException(string.Join(" ", result.Errors.Select(e => e.Description)));
@@ -346,8 +410,18 @@ public class UserDirectory : IUserDirectory
         var user = await _userManager.FindByIdAsync(id.ToString())
             ?? throw new NotFoundException("کاربر", id);
 
-        var token = await _userManager.GeneratePasswordResetTokenAsync(user);
-        var result = await _userManager.ResetPasswordAsync(user, token, newPassword);
+        // Admin-initiated reset must not depend on the email/token flow: AddIdentityCore does not
+        // register the default token provider, so GeneratePasswordResetTokenAsync would fail.
+        var validation = await _passwordValidator.ValidateAsync(_userManager, user, newPassword);
+        if (!validation.Succeeded)
+        {
+            throw new DomainException(string.Join(" ", validation.Errors.Select(e => e.Description)));
+        }
+
+        // Validate first, then persist the new hash in a single update so a weak password never
+        // leaves the account without a usable password.
+        user.PasswordHash = _userManager.PasswordHasher.HashPassword(user, newPassword);
+        var result = await _userManager.UpdateAsync(user);
 
         if (!result.Succeeded)
         {
@@ -380,6 +454,42 @@ public class UserDirectory : IUserDirectory
             {
                 throw new NotFoundException("نقش", role);
             }
+        }
+    }
+
+    private static string? NormalizePersonnelNumber(string? raw)
+    {
+        var value = PersonnelNumberRules.Normalize(raw);
+        if (value is null)
+        {
+            return null;
+        }
+
+        if (!PersonnelNumberRules.IsValid(value))
+        {
+            throw new DomainException(
+                "شمار پرسنلی باید ۳ تا ۲۰ کاراکتر و شامل حروف انگلیسی، رقم، نقطه، خط تیره یا زیرخط باشد و با حرف یا رقم شروع شود.");
+        }
+
+        return value;
+    }
+
+    private static string? NormalizeRank(string? raw) =>
+        string.IsNullOrWhiteSpace(raw) ? null : raw.Trim();
+
+    private async Task EnsurePersonnelNumberAvailableAsync(
+        string personnelNumber,
+        Guid? currentUserId,
+        CancellationToken cancellationToken)
+    {
+        var exists = await _db.Users.AnyAsync(
+            u => u.PersonnelNumber == personnelNumber &&
+                 (!currentUserId.HasValue || u.Id != currentUserId.Value),
+            cancellationToken);
+
+        if (exists)
+        {
+            throw new DomainException("این شمار پرسنلی قبلاً ثبت شده است.");
         }
     }
 

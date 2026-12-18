@@ -67,5 +67,8 @@ public enum HistoryAction
     Closed = 13,
     Reopened = 14,
     Commented = 15,
-    StatusChanged = 16
+    StatusChanged = 16,
+    WorkLogged = 17,
+    WorkLogApproved = 18,
+    WorkLogRejected = 19
 }

@@ -10,6 +10,14 @@ public sealed record OrganizationalUnitDto
     public IReadOnlyList<OrganizationalUnitDto> Children { get; init; } = Array.Empty<OrganizationalUnitDto>();
 }
 
+/// <summary>Minimal unit data exposed anonymously so the registration form can pick a unit.</summary>
+public sealed record PublicOrganizationalUnitDto
+{
+    public Guid Id { get; init; }
+    public string Name { get; init; } = string.Empty;
+    public string Code { get; init; } = string.Empty;
+}
+
 public sealed record SaveOrganizationalUnitRequest
 {
     public string Name { get; init; } = string.Empty;

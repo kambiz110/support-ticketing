@@ -20,6 +20,9 @@ namespace SolutionPro.Persistence;
 /// </summary>
 public static class DatabaseSeeder
 {
+    // Role removed from the authorization model; kept only so existing databases can be migrated.
+    private const string RetiredDepartmentManagerRole = "DepartmentManager";
+
     public static async Task SeedAsync(
         IServiceProvider services,
         string adminPassword,
@@ -36,6 +39,7 @@ public static class DatabaseSeeder
         var timeProvider = provider.GetRequiredService<TimeProvider>();
 
         await SeedRolesAsync(roleManager, logger);
+        await RetireObsoleteRolesAsync(roleManager, userManager, logger);
 
         var units = await SeedOrganizationalUnitsAsync(db, cancellationToken);
         await SeedPositionsAsync(db, units, cancellationToken);
@@ -126,6 +130,60 @@ public static class DatabaseSeeder
                         string.Join("; ", result.Errors.Select(e => e.Description)));
                 }
             }
+        }
+    }
+
+    private static async Task RetireObsoleteRolesAsync(
+        RoleManager<IdentityRole<Guid>> roleManager,
+        UserManager<ApplicationUser> userManager,
+        ILogger logger)
+    {
+        if (!await roleManager.RoleExistsAsync(RetiredDepartmentManagerRole))
+        {
+            return;
+        }
+
+        // The retired role never granted capabilities beyond Requester, so existing members are
+        // moved to Requester before the role row is removed.
+        foreach (var user in await userManager.GetUsersInRoleAsync(RetiredDepartmentManagerRole))
+        {
+            var removeResult = await userManager.RemoveFromRoleAsync(user, RetiredDepartmentManagerRole);
+            if (!removeResult.Succeeded)
+            {
+                logger.LogError("Failed to remove user {UserName} from retired role {Role}: {Errors}",
+                    user.UserName, RetiredDepartmentManagerRole,
+                    string.Join("; ", removeResult.Errors.Select(e => e.Description)));
+                continue;
+            }
+
+            if (!await userManager.IsInRoleAsync(user, AppRoles.Requester))
+            {
+                var addResult = await userManager.AddToRoleAsync(user, AppRoles.Requester);
+                if (!addResult.Succeeded)
+                {
+                    logger.LogError("Failed to move user {UserName} to role {Role}: {Errors}",
+                        user.UserName, AppRoles.Requester,
+                        string.Join("; ", addResult.Errors.Select(e => e.Description)));
+                }
+            }
+        }
+
+        var role = await roleManager.FindByNameAsync(RetiredDepartmentManagerRole);
+        if (role is null)
+        {
+            return;
+        }
+
+        var result = await roleManager.DeleteAsync(role);
+        if (result.Succeeded)
+        {
+            logger.LogInformation("Retired role {Role} removed and its members moved to {RequesterRole}.",
+                RetiredDepartmentManagerRole, AppRoles.Requester);
+        }
+        else
+        {
+            logger.LogError("Failed to remove retired role {Role}: {Errors}", RetiredDepartmentManagerRole,
+                string.Join("; ", result.Errors.Select(e => e.Description)));
         }
     }
 
@@ -321,7 +379,7 @@ public static class DatabaseSeeder
             ("expert.hardware", "کارشناس سخت‌افزار", AppRoles.ITExpert, "IT"),
             ("expert.dev", "کارشناس نرم‌افزار", AppRoles.ITExpert, "IT"),
             ("requester.hr", "کارشناس منابع انسانی", AppRoles.Requester, "ADMIN"),
-            ("manager.finance", "مدیر مالی", AppRoles.DepartmentManager, "ADMIN"),
+            ("manager.finance", "مدیر مالی", AppRoles.Requester, "ADMIN"),
             ("auditor", "بازرس سامانه", AppRoles.Auditor, "IT")
         };
 
@@ -448,7 +506,7 @@ public static class DatabaseSeeder
         await db.SaveChangesAsync(cancellationToken);
 
         request.TransitionTo(ServiceRequestStatus.UnderReview, users["it.manager"].Id, now, "بررسی درخواست");
-        request.Assign(users["it.manager"].Id, null, teams["T-HW"].Id, now.AddDays(2), "ارجاع به گروه سخت‌افزار", now);
+        request.Assign(users["it.manager"].Id, null, teams["T-HW"].Id, now.AddDays(2), 4m, "ارجاع به گروه سخت‌افزار", now);
         request.TransitionTo(ServiceRequestStatus.Approved, users["it.manager"].Id, now, "تأیید درخواست");
         request.TransitionTo(ServiceRequestStatus.Assigned, users["it.manager"].Id, now);
 

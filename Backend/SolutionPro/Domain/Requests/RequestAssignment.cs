@@ -16,6 +16,9 @@ public class RequestAssignment : BaseEntity
     public Guid? AssignedToTeamId { get; set; }
     public Guid AssignedByUserId { get; set; }
 
+    /// <summary>Estimated person-hours the assignee is expected to spend on this referral.</summary>
+    public decimal EstimatedHours { get; set; }
+
     public DateTime AssignedAt { get; set; }
     public DateTime? DueAt { get; set; }
     public string? Note { get; set; }

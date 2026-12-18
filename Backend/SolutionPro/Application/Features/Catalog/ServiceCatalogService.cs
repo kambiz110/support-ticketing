@@ -40,9 +40,17 @@ public class ServiceCatalogService : ICatalogService
         if (query.IncludeTypes && rows.Count > 0)
         {
             var categoryIds = rows.Select(r => r.Id).ToList();
-            var types = await _db.ServiceTypes
+            var typesQuery = _db.ServiceTypes
                 .AsNoTracking()
-                .Where(t => categoryIds.Contains(t.ServiceCategoryId))
+                .Where(t => categoryIds.Contains(t.ServiceCategoryId));
+
+            // The request form must only offer live service types; the catalog admin opts in to inactive ones.
+            if (!query.IncludeInactiveTypes)
+            {
+                typesQuery = typesQuery.Where(t => t.IsActive);
+            }
+
+            var types = await typesQuery
                 .OrderBy(t => t.Name)
                 .Select(t => new
                 {
@@ -158,6 +166,31 @@ public class ServiceCatalogService : ICatalogService
         };
     }
 
+    public async Task DeleteCategoryAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var category = await _db.ServiceCategories
+            .FirstOrDefaultAsync(c => c.Id == id, cancellationToken)
+            ?? throw new NotFoundException("دسته‌بندی خدمت", id);
+
+        if (!category.IsActive)
+        {
+            return;
+        }
+
+        // An inactive parent with live children is an inconsistent state, so require explicit type deactivation first.
+        var hasActiveTypes = await _db.ServiceTypes
+            .AnyAsync(t => t.ServiceCategoryId == id && t.IsActive, cancellationToken);
+
+        if (hasActiveTypes)
+        {
+            throw new Domain.Common.DomainException("ابتدا انواع خدمت فعال این دسته‌بندی را غیرفعال کنید.");
+        }
+
+        // Requests may reference the category later, so removal is a soft deactivation.
+        category.IsActive = false;
+        await _db.SaveChangesAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlyList<ServiceTypeDto>> GetTypesAsync(Guid? categoryId, CancellationToken cancellationToken)
     {
         var types = _db.ServiceTypes.AsNoTracking();
@@ -225,6 +258,21 @@ public class ServiceCatalogService : ICatalogService
         return await BuildTypeDtoAsync(type.Id, cancellationToken);
     }
 
+    public async Task DeleteTypeAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var type = await _db.ServiceTypes.FirstOrDefaultAsync(t => t.Id == id, cancellationToken)
+            ?? throw new NotFoundException("نوع خدمت", id);
+
+        // Requests reference the type, so removal is a soft deactivation.
+        if (!type.IsActive)
+        {
+            return;
+        }
+
+        type.IsActive = false;
+        await _db.SaveChangesAsync(cancellationToken);
+    }
+
     private async Task<ServiceTypeDto> BuildTypeDtoAsync(Guid id, CancellationToken cancellationToken) =>
         await _db.ServiceTypes
             .AsNoTracking()
@@ -267,12 +315,13 @@ public class ServiceCatalogService : ICatalogService
             throw new Domain.Common.DomainException("کد نوع خدمت الزامی است.");
         }
 
-        var categoryExists = await _db.ServiceCategories
-            .AnyAsync(c => c.Id == request.ServiceCategoryId, cancellationToken);
+        var category = await _db.ServiceCategories
+            .FirstOrDefaultAsync(c => c.Id == request.ServiceCategoryId, cancellationToken)
+            ?? throw new NotFoundException("دسته‌بندی خدمت", request.ServiceCategoryId);
 
-        if (!categoryExists)
+        if (request.IsActive && !category.IsActive)
         {
-            throw new NotFoundException("دسته‌بندی خدمت", request.ServiceCategoryId);
+            throw new Domain.Common.DomainException("برای فعال‌سازی نوع خدمت، ابتدا دسته‌بندی آن را فعال کنید.");
         }
 
         var codeTaken = await _db.ServiceTypes

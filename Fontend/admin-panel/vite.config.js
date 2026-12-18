@@ -1,35 +1,43 @@
 /* global process */
 import react from '@vitejs/plugin-react'
-import { defineConfig, loadEnv } from 'vite'
+import { defineConfig } from 'vite'
 
-// The API is proxied in development so the browser talks to one origin (no CORS,
-// cookies stay simple). The backend is served by IIS Express over TLS on
-// https://localhost:44399, so that is the default target. Its certificate is
-// self-signed, which is why `secure` below is false for https targets. When the
-// backend listens somewhere else, set VITE_API_TARGET in .env.local instead of
-// editing this file:
-//   dotnet run (launchSettings https) -> https://localhost:7142
-//   dotnet run (launchSettings http)  -> http://localhost:5173
+// ============================================================
+// تنظیمات دستی — یکی از هر بخش را فعال (comment-free) نگه دارید
+// ============================================================
+
+// --- هدف API ---
+// گزینه ۱: توسعه لوکال (پروکسی Vite به IIS Express)
+// const apiTarget = 'https://localhost:44399'
+
+// گزینه ۲: سرور اینترانت تولید (آدرس مستقیم بک‌اند)
+//const apiTarget = 'http://10.52.85.230:8080'
+const apiTarget = 'https://localhost:44399'
+// --- پورت سرور توسعه (فقط در حالت dev اثر دارد) ---
+// گزینه ۱: پورت پیش‌فرض Vite
+// const devPort = 5173
+
+// گزینه ۲: پورت دلخواه توسعه
+const devPort = 5173
+
 export default defineConfig(({ command, mode }) => {
-  const env = loadEnv(mode, process.cwd(), '')
-  const apiTarget = env.VITE_API_TARGET || 'https://localhost:44399'
-  const port = Number(env.VITE_PORT) || 5173
-
-  if (command === 'serve') {
-    console.log(`[vite] /api is proxied to ${apiTarget} (override with VITE_API_TARGET)`)
-  }
+  const isDev = command === 'serve'
 
   return {
     plugins: [react()],
     server: {
-      port,
-      proxy: {
-        '/api': {
-          target: apiTarget,
-          changeOrigin: true,
-          secure: !apiTarget.startsWith('https'),
-        },
-      },
+      port: devPort,
+      // فقط در حالت dev پروکسی فعال می‌شود؛ در build پراکسی وجود ندارد
+      // و فرانت‌اند مستقیماً به apiTarget درخواست می‌فرستد
+      proxy: isDev
+        ? {
+            '/api': {
+              target: apiTarget,
+              changeOrigin: true,
+              secure: !apiTarget.startsWith('http'),
+            },
+          }
+        : undefined,
     },
   }
 })

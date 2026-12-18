@@ -45,6 +45,7 @@ public class RequestAssignmentConfiguration : IEntityTypeConfiguration<RequestAs
     {
         builder.ToTable("RequestAssignments");
         builder.Property(a => a.Note).HasMaxLength(1000);
+        builder.Property(a => a.EstimatedHours).HasPrecision(7, 2).HasDefaultValue(0m);
         builder.HasIndex(a => new { a.ServiceRequestId, a.IsCurrent });
         builder.HasIndex(a => a.AssignedToUserId);
         builder.HasIndex(a => a.AssignedToTeamId);

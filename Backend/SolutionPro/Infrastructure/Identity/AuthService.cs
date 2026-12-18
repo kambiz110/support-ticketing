@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using SolutionPro.Application.Common.Authorization;
 using SolutionPro.Application.Common.Exceptions;
+using SolutionPro.Application.Common.Identity;
 using SolutionPro.Application.Common.Interfaces;
 using SolutionPro.Persistence.Identity;
 
@@ -13,16 +15,22 @@ public class AuthService : IAuthService
 
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly ITokenService _tokenService;
+    private readonly IApplicationDbContext _db;
     private readonly TimeProvider _timeProvider;
+    private readonly ICaptchaService _captcha;
 
     public AuthService(
         UserManager<ApplicationUser> userManager,
         ITokenService tokenService,
-        TimeProvider timeProvider)
+        IApplicationDbContext db,
+        TimeProvider timeProvider,
+        ICaptchaService captcha)
     {
         _userManager = userManager;
         _tokenService = tokenService;
+        _db = db;
         _timeProvider = timeProvider;
+        _captcha = captcha;
     }
 
     public async Task<LoginResponse> LoginAsync(LoginRequest request, CancellationToken cancellationToken)
@@ -30,6 +38,12 @@ public class AuthService : IAuthService
         if (string.IsNullOrWhiteSpace(request.UserName) || string.IsNullOrWhiteSpace(request.Password))
         {
             throw new Domain.Common.DomainException("نام کاربری و رمز عبور الزامی است.");
+        }
+
+        var captchaResult = _captcha.Validate(request.CaptchaId, request.CaptchaCode);
+        if (!captchaResult.IsValid)
+        {
+            throw new Domain.Common.DomainException(captchaResult.ErrorMessage ?? "کد CAPTCHA نامعتبر است.");
         }
 
         var user = await _userManager.FindByNameAsync(request.UserName);
@@ -75,6 +89,41 @@ public class AuthService : IAuthService
             throw new Domain.Common.DomainException("نام کاربری، نام کامل و رمز عبور الزامی است.");
         }
 
+        var captchaResult = _captcha.Validate(request.CaptchaId, request.CaptchaCode);
+        if (!captchaResult.IsValid)
+        {
+            throw new Domain.Common.DomainException(captchaResult.ErrorMessage ?? "کد CAPTCHA نامعتبر است.");
+        }
+
+        var personnelNumber = PersonnelNumberRules.Normalize(request.PersonnelNumber);
+        if (personnelNumber is null)
+        {
+            throw new Domain.Common.DomainException("شمار پرسنلی الزامی است.");
+        }
+
+        if (!PersonnelNumberRules.IsValid(personnelNumber))
+        {
+            throw new Domain.Common.DomainException(
+                "شمار پرسنلی باید ۳ تا ۲۰ کاراکتر و شامل حروف انگلیسی، رقم، نقطه، خط تیره یا زیرخط باشد و با حرف یا رقم شروع شود.");
+        }
+
+        if (string.IsNullOrWhiteSpace(request.Rank))
+        {
+            throw new Domain.Common.DomainException("رتبه الزامی است.");
+        }
+
+        if (request.OrganizationalUnitId == Guid.Empty)
+        {
+            throw new Domain.Common.DomainException("انتخاب واحد سازمانی الزامی است.");
+        }
+
+        var unitExists = await _db.OrganizationalUnits
+            .AnyAsync(u => u.Id == request.OrganizationalUnitId && u.IsActive, cancellationToken);
+        if (!unitExists)
+        {
+            throw new Domain.Common.DomainException("واحد سازمانی انتخاب‌شده معتبر یا فعال نیست.");
+        }
+
         var userName = request.UserName.Trim();
 
         if (await _userManager.FindByNameAsync(userName) is not null)
@@ -82,16 +131,33 @@ public class AuthService : IAuthService
             throw new Domain.Common.DomainException("این نام کاربری قبلاً ثبت شده است.");
         }
 
+        if (await _userManager.Users.AnyAsync(u => u.PersonnelNumber == personnelNumber, cancellationToken))
+        {
+            throw new Domain.Common.DomainException("این شمار پرسنلی قبلاً ثبت شده است.");
+        }
+
         var user = new ApplicationUser
         {
             UserName = userName,
-            Email = string.IsNullOrWhiteSpace(request.Email) ? null : request.Email.Trim(),
+            Email = PersonnelNumberRules.BuildEmail(personnelNumber),
+            PersonnelNumber = personnelNumber,
+            Rank = request.Rank.Trim(),
             FullName = request.FullName.Trim(),
+            OrganizationalUnitId = request.OrganizationalUnitId,
             IsActive = true,
             CreatedAt = _timeProvider.GetUtcNow().UtcDateTime
         };
 
-        var result = await _userManager.CreateAsync(user, request.Password);
+        IdentityResult result;
+        try
+        {
+            result = await _userManager.CreateAsync(user, request.Password);
+        }
+        catch (DbUpdateException)
+        {
+            throw new Domain.Common.DomainException("این شمار پرسنلی یا نام کاربری قبلاً ثبت شده است.");
+        }
+
         if (!result.Succeeded)
         {
             throw new Domain.Common.DomainException(

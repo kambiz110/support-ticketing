@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SolutionPro.Application.Common.Authorization;
 using SolutionPro.Application.Features.Dashboard;
+using SolutionPro.Domain.Enums;
 
 namespace SolutionPro.EndPointApi.Controllers;
 
@@ -24,16 +25,28 @@ public class DashboardController : ControllerBase
         Ok(await _dashboard.GetWorkloadAsync(cancellationToken));
 
     [HttpGet("/api/v1/reports/requests")]
-    [Authorize(Roles = AppRoles.StaffRoles)]
+    [Authorize(Roles = AppRoles.ReportRoles)]
     public async Task<ActionResult<RequestStatisticsDto>> GetRequestStatistics(
         [FromQuery] DateTime? fromDate,
         [FromQuery] DateTime? toDate,
+        [FromQuery] ServiceRequestStatus? status,
+        [FromQuery] Guid? userId,
         CancellationToken cancellationToken) =>
-        Ok(await _dashboard.GetRequestStatisticsAsync(fromDate, toDate, cancellationToken));
+        Ok(await _dashboard.GetRequestStatisticsAsync(fromDate, toDate, status, userId, cancellationToken));
+
+    [HttpGet("/api/v1/reports/users")]
+    [Authorize(Roles = AppRoles.ReportRoles)]
+    public async Task<ActionResult<IReadOnlyList<ReportUserOptionDto>>> GetReportUsers(
+        CancellationToken cancellationToken) =>
+        Ok(await _dashboard.GetReportUserOptionsAsync(cancellationToken));
 
     [HttpGet("/api/v1/reports/workload")]
-    [Authorize(Roles = AppRoles.SupervisorRoles)]
+    [Authorize(Roles = AppRoles.ReportRoles)]
     public async Task<ActionResult<IReadOnlyList<TaskEffortReportItemDto>>> GetTaskEffortReport(
+        [FromQuery] DateTime? fromDate,
+        [FromQuery] DateTime? toDate,
+        [FromQuery] WorkTaskStatus? status,
+        [FromQuery] Guid? userId,
         CancellationToken cancellationToken) =>
-        Ok(await _dashboard.GetTaskEffortReportAsync(cancellationToken));
+        Ok(await _dashboard.GetTaskEffortReportAsync(fromDate, toDate, status, userId, cancellationToken));
 }

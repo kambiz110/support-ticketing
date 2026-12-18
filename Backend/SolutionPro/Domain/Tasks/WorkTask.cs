@@ -110,6 +110,107 @@ public class WorkTask : AuditableEntity
     }
 
     /// <summary>
+    /// Re-points an existing request task at a new team/assignee instead of creating a new task for
+    /// every referral. Keeping one task preserves a single performance ledger and work-log history.
+    /// </summary>
+    public void ApplyReferral(
+        Guid? teamId,
+        Guid? assigneeUserId,
+        Guid assignedByUserId,
+        DateTime startDate,
+        DateTime dueDate,
+        decimal estimatedHours,
+        Priority priority,
+        DateTime now)
+    {
+        if (Status is WorkTaskStatus.Completed or WorkTaskStatus.Verified or WorkTaskStatus.Cancelled)
+        {
+            throw new DomainException("وظیفه در وضعیت نهایی قابل ارجاع مجدد نیست.");
+        }
+
+        ValidateSchedule(startDate, dueDate);
+        ValidateHours(estimatedHours);
+
+        TeamId = teamId;
+        StartDate = startDate;
+        DueDate = dueDate;
+        EstimatedHours = estimatedHours;
+        Priority = priority;
+
+        foreach (var assignment in Assignments.Where(a => a.IsActive))
+        {
+            assignment.IsActive = false;
+        }
+
+        if (assigneeUserId.HasValue)
+        {
+            var existing = Assignments.FirstOrDefault(a => a.UserId == assigneeUserId.Value);
+            if (existing is not null)
+            {
+                existing.AssignedByUserId = assignedByUserId;
+                existing.AssignedAt = now;
+                existing.ResponsibilityType = ResponsibilityType.Owner;
+                existing.IsActive = true;
+            }
+            else
+            {
+                Assignments.Add(new TaskAssignment
+                {
+                    WorkTaskId = Id,
+                    UserId = assigneeUserId.Value,
+                    AssignedByUserId = assignedByUserId,
+                    AssignedAt = now,
+                    ResponsibilityType = ResponsibilityType.Owner,
+                    IsActive = true
+                });
+            }
+        }
+
+        // A referral always starts a fresh assignment cycle: the new assignee has not accepted yet.
+        Status = WorkTaskStatus.Assigned;
+    }
+
+    public void EnsureAssigned()
+    {
+        if (Status == WorkTaskStatus.Draft)
+        {
+            Status = WorkTaskStatus.Assigned;
+        }
+    }
+
+    public void AcceptByRequest()
+    {
+        if (Status is WorkTaskStatus.Draft or WorkTaskStatus.Assigned)
+        {
+            Status = WorkTaskStatus.Accepted;
+        }
+    }
+
+    public void StartByRequest()
+    {
+        if (Status is WorkTaskStatus.Draft or WorkTaskStatus.Assigned or WorkTaskStatus.Accepted)
+        {
+            Status = WorkTaskStatus.InProgress;
+        }
+    }
+
+    public void CompleteByRequest()
+    {
+        if (Status is not (WorkTaskStatus.Completed or WorkTaskStatus.Verified or WorkTaskStatus.Cancelled))
+        {
+            Status = WorkTaskStatus.Completed;
+        }
+    }
+
+    public void ReopenByRequest()
+    {
+        if (Status == WorkTaskStatus.Completed)
+        {
+            Status = WorkTaskStatus.InProgress;
+        }
+    }
+
+    /// <summary>
     /// Sets the parent task. Cycle detection is completed by the application layer, which can walk the
     /// stored chain; here the obvious self-reference is rejected.
     /// </summary>
@@ -219,13 +320,13 @@ public class WorkTask : AuditableEntity
     private static readonly Dictionary<WorkTaskStatus, WorkTaskStatus[]> AllowedTransitions = new()
     {
         [WorkTaskStatus.Draft] = new[] { WorkTaskStatus.Assigned, WorkTaskStatus.Cancelled },
-        [WorkTaskStatus.Assigned] = new[] { WorkTaskStatus.Accepted, WorkTaskStatus.InProgress, WorkTaskStatus.Cancelled },
-        [WorkTaskStatus.Accepted] = new[] { WorkTaskStatus.InProgress, WorkTaskStatus.Cancelled },
+        [WorkTaskStatus.Assigned] = new[] { WorkTaskStatus.Accepted, WorkTaskStatus.InProgress, WorkTaskStatus.OnHold, WorkTaskStatus.Cancelled },
+        [WorkTaskStatus.Accepted] = new[] { WorkTaskStatus.InProgress, WorkTaskStatus.OnHold, WorkTaskStatus.Cancelled },
         [WorkTaskStatus.InProgress] = new[]
         {
             WorkTaskStatus.Blocked, WorkTaskStatus.OnHold, WorkTaskStatus.Completed, WorkTaskStatus.Cancelled
         },
-        [WorkTaskStatus.Blocked] = new[] { WorkTaskStatus.InProgress, WorkTaskStatus.Cancelled },
+        [WorkTaskStatus.Blocked] = new[] { WorkTaskStatus.InProgress, WorkTaskStatus.OnHold, WorkTaskStatus.Cancelled },
         [WorkTaskStatus.OnHold] = new[] { WorkTaskStatus.InProgress, WorkTaskStatus.Cancelled },
         [WorkTaskStatus.Completed] = new[] { WorkTaskStatus.Verified, WorkTaskStatus.InProgress },
         [WorkTaskStatus.Verified] = Array.Empty<WorkTaskStatus>(),

@@ -1,5 +1,6 @@
 using SolutionPro.Application.Common.Models;
 using SolutionPro.Domain.Enums;
+using SolutionPro.Domain.Tasks;
 
 namespace SolutionPro.Application.Features.Tasks;
 
@@ -79,6 +80,12 @@ public sealed record AssignWorkTaskRequest
 public sealed record ChangeWorkTaskStatusRequest
 {
     public WorkTaskStatus TargetStatus { get; init; }
+
+    /// <summary>
+    /// Required when the task is returned to a higher level (OnHold). The current model has no task
+    /// action-history table, so the reason is validated server-side but not persisted.
+    /// </summary>
+    public string? Reason { get; init; }
 }
 
 public sealed record SetTaskProgressRequest
@@ -103,6 +110,22 @@ public interface IWorkTaskService
     Task<WorkTaskDetailDto> GetByIdAsync(Guid id, CancellationToken cancellationToken);
 
     Task<WorkTaskDetailDto> CreateAsync(CreateWorkTaskRequest request, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Builds (without saving) the task that follows an automatic referral. The caller adds the
+    /// returned entity in the same unit of work, so the request and its task are committed atomically.
+    /// </summary>
+    Task<WorkTask> BuildForRequestReferralAsync(
+        Guid relatedRequestId,
+        string title,
+        string? description,
+        Guid? teamId,
+        Guid? assigneeUserId,
+        DateTime startDate,
+        DateTime dueDate,
+        decimal estimatedHours,
+        Priority priority,
+        CancellationToken cancellationToken);
 
     Task<WorkTaskDetailDto> UpdateAsync(Guid id, UpdateWorkTaskRequest request, CancellationToken cancellationToken);
 

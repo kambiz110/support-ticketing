@@ -9,6 +9,9 @@ namespace SolutionPro.Domain.Requests;
 /// </summary>
 public class ServiceRequest : AuditableEntity
 {
+    /// <summary>Same policy cap as <see cref="Tasks.WorkTask.MaxEstimatedHours"/>.</summary>
+    public const decimal MaxEstimatedHours = 10000m;
+
     public string RequestNumber { get; set; } = string.Empty;
     public string Subject { get; set; } = string.Empty;
     public string Description { get; set; } = string.Empty;
@@ -23,6 +26,7 @@ public class ServiceRequest : AuditableEntity
 
     public DateTime RequestedAt { get; private set; }
     public DateTime? RequiredDate { get; set; }
+    public DateTime? VisitDate { get; set; }
     public DateTime? ResolvedAt { get; private set; }
     public DateTime? ClosedAt { get; private set; }
 
@@ -35,7 +39,7 @@ public class ServiceRequest : AuditableEntity
 
     private static readonly Dictionary<ServiceRequestStatus, ServiceRequestStatus[]> AllowedTransitions = new()
     {
-        [ServiceRequestStatus.Submitted] = new[] { ServiceRequestStatus.UnderReview, ServiceRequestStatus.Rejected },
+        [ServiceRequestStatus.Submitted] = new[] { ServiceRequestStatus.UnderReview, ServiceRequestStatus.Rejected, ServiceRequestStatus.Approved },
         [ServiceRequestStatus.UnderReview] = new[]
         {
             ServiceRequestStatus.NeedInformation, ServiceRequestStatus.Approved, ServiceRequestStatus.Rejected
@@ -51,8 +55,20 @@ public class ServiceRequest : AuditableEntity
         [ServiceRequestStatus.Resolved] = new[] { ServiceRequestStatus.Closed, ServiceRequestStatus.Reopened },
         [ServiceRequestStatus.Rejected] = new[] { ServiceRequestStatus.Reopened },
         [ServiceRequestStatus.Closed] = new[] { ServiceRequestStatus.Reopened },
-        [ServiceRequestStatus.Reopened] = new[] { ServiceRequestStatus.UnderReview, ServiceRequestStatus.InProgress }
+        [ServiceRequestStatus.Reopened] = new[]
+        {
+            ServiceRequestStatus.UnderReview, ServiceRequestStatus.InProgress, ServiceRequestStatus.Assigned
+        }
     };
+
+    /// <summary>
+    /// Read-only view of the workflow graph so the API can tell the UI which moves are even
+    /// possible; authorization and side effects still run inside <see cref="TransitionTo"/>.
+    /// </summary>
+    public static IReadOnlyList<ServiceRequestStatus> GetAllowedTargets(ServiceRequestStatus status) =>
+        AllowedTransitions.TryGetValue(status, out var targets)
+            ? targets
+            : Array.Empty<ServiceRequestStatus>();
 
     public static ServiceRequest Create(
         string requestNumber,
@@ -120,9 +136,11 @@ public class ServiceRequest : AuditableEntity
         {
             case ServiceRequestStatus.Resolved:
                 ResolvedAt = now;
+                CompleteCurrentAssignment(now);
                 break;
             case ServiceRequestStatus.Closed:
                 ClosedAt = now;
+                CompleteCurrentAssignment(now);
                 break;
             case ServiceRequestStatus.Reopened:
                 ResolvedAt = null;
@@ -157,6 +175,7 @@ public class ServiceRequest : AuditableEntity
         Guid? assignedToUserId,
         Guid? assignedToTeamId,
         DateTime? dueAt,
+        decimal estimatedHours,
         string? note,
         DateTime now)
     {
@@ -168,6 +187,16 @@ public class ServiceRequest : AuditableEntity
         if (dueAt.HasValue && dueAt.Value.Date < now.Date)
         {
             throw new DomainException("مهلت ارجاع نمی‌تواند قبل از تاریخ ارجاع باشد.");
+        }
+
+        if (estimatedHours <= 0)
+        {
+            throw new DomainException("نفرساعت تخمینی باید بزرگ‌تر از صفر باشد.");
+        }
+
+        if (estimatedHours > MaxEstimatedHours)
+        {
+            throw new DomainException($"نفرساعت تخمینی نمی‌تواند بیش از {MaxEstimatedHours} باشد.");
         }
 
         foreach (var current in Assignments.Where(a => a.IsCurrent))
@@ -182,6 +211,7 @@ public class ServiceRequest : AuditableEntity
             AssignedToTeamId = assignedToTeamId,
             AssignedByUserId = assignedBy,
             AssignedAt = now,
+            EstimatedHours = estimatedHours,
             DueAt = dueAt,
             Note = note,
             IsCurrent = true
@@ -203,16 +233,56 @@ public class ServiceRequest : AuditableEntity
         return assignment;
     }
 
-    public void AcceptAssignment(Guid userId, DateTime now)
+    /// <summary>
+    /// Marks the current referral as accepted by <paramref name="userId"/>. Team referrals are
+    /// accepted by any active member of that team; the application layer supplies that membership
+    /// fact because the domain has no access to the team store.
+    /// </summary>
+    public void AcceptAssignment(Guid userId, bool isMemberOfAssignedTeam, DateTime now)
     {
-        var current = Assignments.SingleOrDefault(a => a.IsCurrent && (a.AssignedToUserId == userId || a.AssignedToTeamId != null))
-            ?? throw new DomainException("ارجاع جاری برای این کاربر یافت نشد.");
+        var current = Assignments.SingleOrDefault(a => a.IsCurrent)
+            ?? throw new DomainException("ارجاع جاری برای این درخواست یافت نشد.");
+
+        // A named assignee owns the referral; a team referral is owned by every active member.
+        var matchesAssignment = current.AssignedToUserId.HasValue
+            ? current.AssignedToUserId == userId
+            : current.AssignedToTeamId.HasValue && isMemberOfAssignedTeam;
+
+        if (!matchesAssignment)
+        {
+            throw new DomainException("این ارجاع به شما تعلق ندارد.");
+        }
+
+        if (current.AcceptedAt.HasValue)
+        {
+            return;
+        }
 
         current.AcceptedAt = now;
+
+        History.Add(new RequestHistory
+        {
+            ServiceRequestId = Id,
+            Action = HistoryAction.Accepted,
+            FromStatus = Status,
+            ToStatus = Status,
+            PerformedByUserId = userId,
+            Note = null,
+            CreatedAt = now
+        });
 
         if (Status == ServiceRequestStatus.Assigned)
         {
             TransitionTo(ServiceRequestStatus.InProgress, userId, now);
+        }
+    }
+
+    private void CompleteCurrentAssignment(DateTime now)
+    {
+        var current = Assignments.FirstOrDefault(a => a.IsCurrent && !a.CompletedAt.HasValue);
+        if (current is not null)
+        {
+            current.CompletedAt = now;
         }
     }
 

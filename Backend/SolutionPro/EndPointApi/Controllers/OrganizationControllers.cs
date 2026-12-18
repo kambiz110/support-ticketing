@@ -44,6 +44,50 @@ public class OrganizationalUnitsController : ControllerBase
     }
 }
 
+/// <summary>
+/// Anonymous endpoint used by the registration form. It exposes only the names/codes of active
+/// organizational units and never requires a token, because registration happens before login.
+/// </summary>
+[ApiController]
+[Route("api/v1/public/organizational-units")]
+[AllowAnonymous]
+public class PublicOrganizationalUnitsController : ControllerBase
+{
+    private readonly IOrganizationService _organization;
+
+    public PublicOrganizationalUnitsController(IOrganizationService organization) => _organization = organization;
+
+    [HttpGet]
+    public async Task<ActionResult<IReadOnlyList<PublicOrganizationalUnitDto>>> GetActive(
+        CancellationToken cancellationToken)
+    {
+        var tree = await _organization.GetUnitTreeAsync(false, cancellationToken);
+        var result = new List<PublicOrganizationalUnitDto>();
+        Flatten(tree, result);
+        return Ok(result);
+    }
+
+    private static void Flatten(
+        IEnumerable<OrganizationalUnitDto> nodes,
+        ICollection<PublicOrganizationalUnitDto> result)
+    {
+        foreach (var node in nodes)
+        {
+            if (node.IsActive)
+            {
+                result.Add(new PublicOrganizationalUnitDto
+                {
+                    Id = node.Id,
+                    Name = node.Name,
+                    Code = node.Code
+                });
+            }
+
+            Flatten(node.Children, result);
+        }
+    }
+}
+
 [ApiController]
 [Route("api/v1/skills")]
 [Authorize]

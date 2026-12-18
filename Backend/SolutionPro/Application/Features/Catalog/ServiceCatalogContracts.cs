@@ -47,7 +47,14 @@ public sealed record SaveServiceTypeRequest
 public sealed class CategoryQuery : PageQuery
 {
     public bool? IsActive { get; init; }
+
     public bool IncludeTypes { get; init; } = true;
+
+    /// <summary>
+    /// When false (default) only active types are attached to a category, so the request form
+    /// never offers a retired service type. The catalog admin passes true to see everything.
+    /// </summary>
+    public bool IncludeInactiveTypes { get; init; }
 }
 
 public interface ICatalogService
@@ -58,9 +65,13 @@ public interface ICatalogService
 
     Task<ServiceCategoryDto> UpdateCategoryAsync(Guid id, SaveServiceCategoryRequest request, CancellationToken cancellationToken);
 
+    Task DeleteCategoryAsync(Guid id, CancellationToken cancellationToken);
+
     Task<IReadOnlyList<ServiceTypeDto>> GetTypesAsync(Guid? categoryId, CancellationToken cancellationToken);
 
     Task<ServiceTypeDto> CreateTypeAsync(SaveServiceTypeRequest request, CancellationToken cancellationToken);
 
     Task<ServiceTypeDto> UpdateTypeAsync(Guid id, SaveServiceTypeRequest request, CancellationToken cancellationToken);
+
+    Task DeleteTypeAsync(Guid id, CancellationToken cancellationToken);
 }

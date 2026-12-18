@@ -20,6 +20,7 @@ public static class DependencyInjection
             .ValidateOnStart();
 
         services.AddSingleton<ITokenService, JwtTokenService>();
+        services.AddSingleton<ICaptchaService, CaptchaService>();
         services.AddScoped<ICurrentUserService, CurrentUserService>();
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IUserDirectory, UserDirectory>();

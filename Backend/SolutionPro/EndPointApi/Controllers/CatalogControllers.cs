@@ -34,6 +34,14 @@ public class ServiceCategoriesController : ControllerBase
         SaveServiceCategoryRequest request,
         CancellationToken cancellationToken) =>
         Ok(await _catalog.UpdateCategoryAsync(id, request, cancellationToken));
+
+    [HttpDelete("{id:guid}")]
+    [Authorize(Roles = AppRoles.ManagerRoles)]
+    public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken)
+    {
+        await _catalog.DeleteCategoryAsync(id, cancellationToken);
+        return NoContent();
+    }
 }
 
 [ApiController]
@@ -65,4 +73,12 @@ public class ServiceTypesController : ControllerBase
         SaveServiceTypeRequest request,
         CancellationToken cancellationToken) =>
         Ok(await _catalog.UpdateTypeAsync(id, request, cancellationToken));
+
+    [HttpDelete("{id:guid}")]
+    [Authorize(Roles = AppRoles.ManagerRoles)]
+    public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken)
+    {
+        await _catalog.DeleteTypeAsync(id, cancellationToken);
+        return NoContent();
+    }
 }

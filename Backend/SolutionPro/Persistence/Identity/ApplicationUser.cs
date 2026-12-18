@@ -8,6 +8,8 @@ namespace SolutionPro.Persistence.Identity;
 public class ApplicationUser : IdentityUser<Guid>
 {
     public string FullName { get; set; } = string.Empty;
+    public string? PersonnelNumber { get; set; }
+    public string? Rank { get; set; }
     public Guid? OrganizationalUnitId { get; set; }
     public Guid? PositionId { get; set; }
     public bool IsActive { get; set; } = true;

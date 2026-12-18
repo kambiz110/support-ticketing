@@ -7,6 +7,7 @@ public sealed record WorkLogDto
 {
     public Guid Id { get; init; }
     public Guid WorkTaskId { get; init; }
+    public Guid? ServiceRequestId { get; init; }
     public string TaskNumber { get; init; } = string.Empty;
     public string TaskTitle { get; init; } = string.Empty;
     public Guid UserId { get; init; }
@@ -26,6 +27,13 @@ public sealed record WorkLogDto
 public sealed record CreateWorkLogRequest
 {
     public Guid WorkTaskId { get; init; }
+
+    /// <summary>
+    /// When set, the log is recorded against the request's linked task. This lets a request be used
+    /// exactly like a task without exposing the implementation detail of the auto-created task.
+    /// </summary>
+    public Guid? ServiceRequestId { get; init; }
+
     public DateTime WorkDate { get; init; }
     public decimal HoursSpent { get; init; }
     public string Description { get; init; } = string.Empty;
@@ -48,6 +56,7 @@ public sealed record RejectWorkLogRequest
 public sealed class WorkLogQuery : PageQuery
 {
     public Guid? WorkTaskId { get; init; }
+    public Guid? ServiceRequestId { get; init; }
     public Guid? UserId { get; init; }
     public WorkLogApprovalStatus? ApprovalStatus { get; init; }
     public DateTime? FromDate { get; init; }

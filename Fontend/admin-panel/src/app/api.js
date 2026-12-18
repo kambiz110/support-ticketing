@@ -1,8 +1,17 @@
 import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react'
 import { clearCredentials } from '../features/auth/authSlice'
 
+// In production the frontend is served from a different port than the API, so the client calls
+// the backend directly using VITE_API_TARGET (e.g. http://10.52.85.230:8070/api/v1).
+// In development we keep the relative /api/v1 and let the Vite proxy forward it to the backend.
+const isProd = import.meta.env.PROD
+const apiTarget = import.meta.env.VITE_API_TARGET || ''
+const baseUrl = isProd && apiTarget
+  ? `${apiTarget.replace(/\/+$/, '')}/api/v1`
+  : '/api/v1'
+
 const baseQuery = fetchBaseQuery({
-  baseUrl: '/api/v1',
+  baseUrl,
   prepareHeaders: (headers, { getState }) => {
     const token = getState().auth.token
     if (token) headers.set('Authorization', `Bearer ${token}`)
@@ -52,6 +61,9 @@ export const api = createApi({
   baseQuery: baseQueryWithReauth,
   tagTypes: ['Request', 'Task', 'WorkLog', 'Catalog', 'Team', 'User', 'Summary', 'Position', 'UserSkill', 'OrgUnit', 'Role'],
   endpoints: (builder) => ({
+    getCaptcha: builder.query({
+      query: () => '/captcha',
+    }),
     login: builder.mutation({
       query: (body) => ({ url: '/auth/login', method: 'POST', body }),
     }),
@@ -363,6 +375,7 @@ export const api = createApi({
 })
 
 export const {
+  useGetCaptchaQuery,
   useLoginMutation,
   useRegisterMutation,
   useMeQuery,

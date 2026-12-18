@@ -1,3 +1,5 @@
+using SolutionPro.Domain.Enums;
+
 namespace SolutionPro.Application.Features.Dashboard;
 
 public sealed record DashboardSummaryDto
@@ -17,6 +19,17 @@ public sealed record DashboardSummaryDto
     public decimal PlannedHours { get; init; }
     public decimal ApprovedHours { get; init; }
     public decimal PendingApprovalHours { get; init; }
+    public IReadOnlyList<RecentRequestItemDto> RecentRequests { get; init; } = Array.Empty<RecentRequestItemDto>();
+}
+
+public sealed record RecentRequestItemDto
+{
+    public Guid Id { get; init; }
+    public string RequestNumber { get; init; } = string.Empty;
+    public string Subject { get; init; } = string.Empty;
+    public ServiceRequestStatus Status { get; init; }
+    public Priority Priority { get; init; }
+    public DateTime RequestedAt { get; init; }
 }
 
 public sealed record WorkloadItemDto
@@ -35,6 +48,18 @@ public sealed record CountByKeyDto
     public int Count { get; init; }
 }
 
+public sealed record RequestDeadlineItemDto
+{
+    public Guid Id { get; init; }
+    public string RequestNumber { get; init; } = string.Empty;
+    public string Subject { get; init; } = string.Empty;
+    public string Status { get; init; } = string.Empty;
+    public DateTime? DueDate { get; init; }
+    public bool IsOverdue { get; init; }
+    public string? RequesterName { get; init; }
+    public string? AssignedTo { get; init; }
+}
+
 public sealed record RequestStatisticsDto
 {
     public int TotalCount { get; init; }
@@ -45,6 +70,18 @@ public sealed record RequestStatisticsDto
     public IReadOnlyList<CountByKeyDto> ByUnit { get; init; } = Array.Empty<CountByKeyDto>();
     public IReadOnlyList<CountByKeyDto> ByCategory { get; init; } = Array.Empty<CountByKeyDto>();
     public IReadOnlyList<CountByKeyDto> ByStatus { get; init; } = Array.Empty<CountByKeyDto>();
+    public IReadOnlyList<CountByKeyDto> ByRequester { get; init; } = Array.Empty<CountByKeyDto>();
+    public IReadOnlyList<RequestDeadlineItemDto> DueRequests { get; init; } = Array.Empty<RequestDeadlineItemDto>();
+}
+
+/// <summary>
+/// Option shown in the manager-report user filter. Only active accounts are returned.
+/// </summary>
+public sealed record ReportUserOptionDto
+{
+    public Guid Id { get; init; }
+    public string Name { get; init; } = string.Empty;
+    public string UserName { get; init; } = string.Empty;
 }
 
 public sealed record TaskEffortReportItemDto
@@ -57,6 +94,8 @@ public sealed record TaskEffortReportItemDto
     public decimal ApprovedHours { get; init; }
     public decimal? DeviationPercent { get; init; }
     public int CompletionPercentage { get; init; }
+    public DateTime? DueDate { get; init; }
+    public bool IsOverdue { get; init; }
 }
 
 public interface IDashboardService
@@ -68,7 +107,16 @@ public interface IDashboardService
     Task<RequestStatisticsDto> GetRequestStatisticsAsync(
         DateTime? fromDate,
         DateTime? toDate,
+        ServiceRequestStatus? status,
+        Guid? userId,
         CancellationToken cancellationToken);
 
-    Task<IReadOnlyList<TaskEffortReportItemDto>> GetTaskEffortReportAsync(CancellationToken cancellationToken);
+    Task<IReadOnlyList<TaskEffortReportItemDto>> GetTaskEffortReportAsync(
+        DateTime? fromDate,
+        DateTime? toDate,
+        WorkTaskStatus? status,
+        Guid? userId,
+        CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<ReportUserOptionDto>> GetReportUserOptionsAsync(CancellationToken cancellationToken);
 }

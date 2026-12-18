@@ -54,6 +54,9 @@ export const HISTORY_ACTION = {
   14: 'بازگشایی',
   15: 'توضیح',
   16: 'تغییر وضعیت',
+  17: 'ثبت عملکرد',
+  18: 'تأیید عملکرد',
+  19: 'رد عملکرد',
 }
 
 export const ROLE_LABELS = {
@@ -62,7 +65,6 @@ export const ROLE_LABELS = {
   ITSupervisor: 'سرپرست گروه',
   ITExpert: 'کارشناس فناوری اطلاعات',
   Requester: 'درخواست‌دهنده',
-  DepartmentManager: 'مدیر واحد',
   Auditor: 'بازرس',
 }
 
@@ -72,7 +74,6 @@ export const ROLE_DESCRIPTIONS = {
   ITSupervisor: 'سرپرستی وظایف، تخصیص کار و تأیید گزارش کارکرد',
   ITExpert: 'انجام وظایف تخصصی و ثبت گزارش کارکرد',
   Requester: 'ثبت و پیگیری درخواست‌های خدمت',
-  DepartmentManager: 'مشاهده و پیگیری درخواست‌های واحد سازمانی',
   Auditor: 'مشاهده و بازرسی درخواست‌ها، وظایف و گزارش‌ها',
 }
 
@@ -90,7 +91,6 @@ export const AppRoles = {
   ITSupervisor: 'ITSupervisor',
   ITExpert: 'ITExpert',
   Requester: 'Requester',
-  DepartmentManager: 'DepartmentManager',
   Auditor: 'Auditor',
   All: [
     'SystemAdministrator',
@@ -98,7 +98,6 @@ export const AppRoles = {
     'ITSupervisor',
     'ITExpert',
     'Requester',
-    'DepartmentManager',
     'Auditor',
   ],
 }

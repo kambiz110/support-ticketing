@@ -35,7 +35,7 @@ public class ServiceRequestsController : ControllerBase
     }
 
     [HttpPost("{id:guid}/assign")]
-    [Authorize(Roles = AppRoles.ManagerRoles)]
+    [Authorize(Roles = AppRoles.StaffRoles)]
     public async Task<ActionResult<ServiceRequestDetailDto>> Assign(
         Guid id,
         AssignServiceRequestRequest request,
@@ -54,6 +54,14 @@ public class ServiceRequestsController : ControllerBase
         ChangeServiceRequestStatusRequest request,
         CancellationToken cancellationToken) =>
         Ok(await _requests.ChangeStatusAsync(id, request, cancellationToken));
+
+    [HttpPost("{id:guid}/return-higher")]
+    [Authorize(Roles = AppRoles.StaffRoles)]
+    public async Task<ActionResult<ServiceRequestDetailDto>> ReturnToHigherLevel(
+        Guid id,
+        [FromQuery] string reason,
+        CancellationToken cancellationToken) =>
+        Ok(await _requests.ReturnToHigherLevelAsync(id, reason, cancellationToken));
 
     [HttpPost("{id:guid}/comments")]
     public async Task<ActionResult<RequestCommentDto>> AddComment(

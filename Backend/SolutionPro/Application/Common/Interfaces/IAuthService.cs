@@ -4,6 +4,8 @@ public sealed record LoginRequest
 {
     public string UserName { get; init; } = string.Empty;
     public string Password { get; init; } = string.Empty;
+    public string? CaptchaId { get; init; }
+    public string? CaptchaCode { get; init; }
 }
 
 public sealed record LoginResponse
@@ -20,8 +22,12 @@ public sealed record RegisterRequest
 {
     public string UserName { get; init; } = string.Empty;
     public string FullName { get; init; } = string.Empty;
-    public string? Email { get; init; }
+    public string PersonnelNumber { get; init; } = string.Empty;
+    public string Rank { get; init; } = string.Empty;
+    public Guid OrganizationalUnitId { get; init; }
     public string Password { get; init; } = string.Empty;
+    public string? CaptchaId { get; init; }
+    public string? CaptchaCode { get; init; }
 }
 
 public sealed record ChangePasswordRequest

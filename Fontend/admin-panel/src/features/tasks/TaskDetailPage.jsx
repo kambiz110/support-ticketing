@@ -10,6 +10,8 @@ import {
 } from '../../app/api'
 import { selectHasRole } from '../auth/authSlice'
 import { Badge, Card, ErrorAlert, Field, Modal, Spinner } from '../../components/ui'
+import PersianDatePicker from '../../components/PersianDatePicker'
+import ProgressSlider from '../../components/ProgressSlider'
 import { TASK_STATUS, WORKLOG_STATUS } from '../../lib/statusMaps'
 import { formatDate, formatHours, formatPercent } from '../../lib/format'
 
@@ -25,36 +27,89 @@ const NEXT_STATUS = [
   { value: 9, label: 'لغو وظیفه' },
 ]
 
+function SvgIcon({ path, className = 'icon' }) {
+  return (
+    <svg viewBox="0 0 24 24" width="18" height="18" className={className} aria-hidden="true" focusable="false">
+      <path fill="currentColor" d={path} />
+    </svg>
+  )
+}
+
+const ICONS = {
+  back: 'M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z',
+  plus: 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z',
+  check: 'M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z',
+  close:
+    'M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z',
+  calendar:
+    'M19 4h-1V2h-2v2H8V2H6v2H5c-1.11 0-1.99.9-1.99 2L3 20c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 16H5V10h14v10zm0-12H5V6h14v2z',
+  clock:
+    'M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z',
+  team:
+    'M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z',
+  info:
+    'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z',
+  bolt: 'M7 2v11h3v9l7-12h-4l4-8z',
+  progress:
+    'M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM9 17H7v-7h2v7zm4 0h-2V7h2v10zm4 0h-2v-4h2v4z',
+  notes:
+    'M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34a.9959.9959 0 00-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z',
+  history:
+    'M13 3c-4.97 0-9 4.03-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42C8.27 19.99 10.51 21 13 21c4.97 0 9-4.03 9-9s-4.03-9-9-9zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z',
+}
+
 export default function TaskDetailPage() {
   const { id } = useParams()
   const canManage = useSelector((state) => selectHasRole(state, SUPERVISORS))
 
   const { data, isLoading, error } = useGetTaskQuery(id)
   const logs = useGetWorkLogsQuery({ workTaskId: id, pageSize: 50 })
-  const [changeStatus] = useChangeTaskStatusMutation()
+  const [changeStatus, statusState] = useChangeTaskStatusMutation()
   const [progressOpen, setProgressOpen] = useState(false)
+  const [returnOpen, setReturnOpen] = useState(false)
   const [logOpen, setLogOpen] = useState(false)
 
   if (isLoading) return <Spinner />
   if (error) return <ErrorAlert error={error} />
   if (!data) return null
 
+  const activeAssignees = data.assignments?.filter((assignment) => assignment.isActive) ?? []
+  const completionValue = Math.max(0, Math.min(100, Number(data.completionPercentage ?? 0)))
+
   return (
     <>
       <div className="page-head">
         <div>
-          <p className="small muted">
-            <Link to="/tasks">وظایف</Link> / {data.taskNumber}
-          </p>
+          <div className="row" style={{ gap: 8, marginBottom: 6 }}>
+            <Link to="/tasks" className="chip chip-muted" style={{ textDecoration: 'none' }}>
+              <SvgIcon path={ICONS.back} />
+              <span>بازگشت به وظایف</span>
+            </Link>
+            <span className="chip chip-primary">{data.taskNumber}</span>
+          </div>
+
           <h1>{data.title}</h1>
-          <p className="subtitle">
-            {data.teamName || 'بدون گروه'} — ایجاد توسط {data.createdByName}
-            {data.relatedRequestNumber ? ` — درخواست ${data.relatedRequestNumber}` : ''}
-          </p>
+
+          <div className="row" style={{ gap: 8, marginTop: 8 }}>
+            <span className="chip chip-tertiary">
+              <SvgIcon path={ICONS.team} />
+              <span>{data.teamName || 'بدون گروه تخصصی'}</span>
+            </span>
+            <span className="chip chip-muted">
+              <span>ایجاد توسط: {data.createdByName}</span>
+            </span>
+            {data.relatedRequestNumber ? (
+              <span className="chip chip-primary">
+                <span>درخواست: {data.relatedRequestNumber}</span>
+              </span>
+            ) : null}
+          </div>
         </div>
+
         <div className="row">
           <Badge map={TASK_STATUS} value={data.status} />
           <button type="button" className="btn btn-soft" onClick={() => setLogOpen(true)}>
+            <SvgIcon path={ICONS.plus} />
             ثبت گزارش کارکرد
           </button>
         </div>
@@ -62,84 +117,200 @@ export default function TaskDetailPage() {
 
       <div className="grid grid-4">
         <div className="stat">
-          <div className="stat-label">نفرساعت تخمینی</div>
+          <div className="row" style={{ justifyContent: 'space-between' }}>
+            <span className="stat-label">نفرساعت تخمینی</span>
+            <SvgIcon path={ICONS.clock} className="icon field-icon" />
+          </div>
           <div className="stat-value">{formatHours(data.estimatedHours)}</div>
+          <div className="stat-note">برآورد اولیه انجام وظیفه</div>
         </div>
+
         <div className="stat">
-          <div className="stat-label">نفرساعت تأییدشده</div>
+          <div className="row" style={{ justifyContent: 'space-between' }}>
+            <span className="stat-label">نفرساعت تأییدشده</span>
+            <SvgIcon path={ICONS.check} className="icon field-icon" />
+          </div>
           <div className="stat-value">{formatHours(data.effortConsumedHours)}</div>
           <div className="stat-note">در انتظار تأیید: {formatHours(data.pendingHours)}</div>
         </div>
+
         <div className="stat">
-          <div className="stat-label">پیشرفت بر اساس نفرساعت</div>
+          <div className="row" style={{ justifyContent: 'space-between' }}>
+            <span className="stat-label">پیشرفت بر اساس نفرساعت</span>
+            <SvgIcon path={ICONS.progress} className="icon field-icon" />
+          </div>
           <div className="stat-value">{formatPercent(data.effortProgressPercent)}</div>
+          <div className="stat-note">نسبت مصرف به تخمین</div>
         </div>
+
         <div className="stat">
-          <div className="stat-label">درصد تکمیل واقعی</div>
+          <div className="row" style={{ justifyContent: 'space-between' }}>
+            <span className="stat-label">درصد تکمیل واقعی</span>
+            <SvgIcon path={ICONS.bolt} className="icon field-icon" />
+          </div>
           <div className="stat-value">{formatPercent(data.completionPercentage)}</div>
-          <div className="progress" style={{ marginTop: 8 }}>
-            <span style={{ width: `${data.completionPercentage}%` }} />
+          <div className="progress" style={{ marginTop: 6 }} aria-hidden="true">
+            <span style={{ width: `${completionValue}%` }} />
           </div>
         </div>
       </div>
 
-      <div className="grid grid-2">
-        <Card title="مشخصات وظیفه">
-          <table className="data">
-            <tbody>
-              <tr>
-                <th>تاریخ شروع</th>
-                <td>{formatDate(data.startDate)}</td>
-              </tr>
-              <tr>
-                <th>مهلت پایان</th>
-                <td>{formatDate(data.dueDate)}</td>
-              </tr>
-              <tr>
-                <th>مسئولان</th>
-                <td>
-                  {data.assignments
-                    .filter((assignment) => assignment.isActive)
-                    .map((assignment) => assignment.userFullName)
-                    .join('، ') || '—'}
-                </td>
-              </tr>
-              <tr>
-                <th>وضعیت مهلت</th>
-                <td>{data.isOverdue ? 'عقب‌افتاده' : 'در محدوده زمان'}</td>
-              </tr>
-            </tbody>
-          </table>
+      <div className="detail-layout">
+        <Card>
+          <div className="card-head">
+            <div className="row" style={{ gap: 8 }}>
+              <span className="form-section-icon">
+                <SvgIcon path={ICONS.info} />
+              </span>
+              <h2>مشخصات وظیفه</h2>
+            </div>
+          </div>
+
+          <div className="detail-grid">
+            <div className="detail-item">
+              <span className="detail-label">
+                <SvgIcon path={ICONS.calendar} className="icon field-icon" />
+                <span>تاریخ شروع</span>
+              </span>
+              <span className="detail-value">{formatDate(data.startDate)}</span>
+            </div>
+
+            <div className="detail-item">
+              <span className="detail-label">
+                <SvgIcon path={ICONS.calendar} className="icon field-icon" />
+                <span>مهلت پایان</span>
+              </span>
+              <span className="detail-value">{formatDate(data.dueDate)}</span>
+            </div>
+
+            <div className="detail-item">
+              <span className="detail-label">
+                <SvgIcon path={ICONS.team} className="icon field-icon" />
+                <span>مسئولان فعال</span>
+              </span>
+              <div className="detail-value">
+                {activeAssignees.length ? (
+                  <div className="row" style={{ gap: 6, marginTop: 4 }}>
+                    {activeAssignees.map((assignment) => (
+                      <span className="chip chip-muted" key={assignment.userId ?? assignment.userFullName}>
+                        {assignment.userFullName}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <span className="muted">—</span>
+                )}
+              </div>
+            </div>
+
+            <div className="detail-item">
+              <span className="detail-label">
+                <SvgIcon path={ICONS.clock} className="icon field-icon" />
+                <span>وضعیت مهلت</span>
+              </span>
+              <div className="detail-value" style={{ marginTop: 4 }}>
+                {data.isOverdue ? (
+                  <span className="badge badge-danger">عقب‌افتاده</span>
+                ) : (
+                  <span className="badge badge-success">در محدوده زمان</span>
+                )}
+              </div>
+            </div>
+          </div>
+
           {data.description ? (
-            <p className="small muted" style={{ marginTop: 12, whiteSpace: 'pre-wrap' }}>
-              {data.description}
-            </p>
+            <div
+              style={{
+                marginTop: 18,
+                paddingTop: 14,
+                borderTop: '1px solid var(--outline-variant)',
+              }}
+            >
+              <div className="detail-label" style={{ marginBottom: 6 }}>
+                <SvgIcon path={ICONS.notes} className="icon field-icon" />
+                <span>شرح و جزئیات وظیفه</span>
+              </div>
+              <p className="small muted" style={{ whiteSpace: 'pre-wrap' }}>
+                {data.description}
+              </p>
+            </div>
           ) : null}
         </Card>
 
-        <Card title="اقدامات">
-          <div className="row">
+        <Card>
+          <div className="card-head">
+            <div className="row" style={{ gap: 8 }}>
+              <span className="form-section-icon">
+                <SvgIcon path={ICONS.bolt} />
+              </span>
+              <h2>اقدامات و تغییر وضعیت</h2>
+            </div>
+          </div>
+
+          <div className="row" style={{ gap: 8 }}>
             {NEXT_STATUS.filter((item) => canManage || ![8, 9].includes(item.value)).map((item) => (
               <button
                 key={item.value}
                 type="button"
                 className="btn btn-ghost btn-sm"
+                disabled={statusState.isLoading}
                 onClick={() => changeStatus({ id, targetStatus: item.value })}
               >
                 {item.label}
               </button>
             ))}
-            <button type="button" className="btn btn-soft btn-sm" onClick={() => setProgressOpen(true)}>
+          </div>
+
+          <div
+            style={{
+              marginTop: 16,
+              paddingTop: 14,
+              borderTop: '1px solid var(--outline-variant)',
+            }}
+          >
+            <button
+              type="button"
+              className="btn btn-soft btn-sm"
+              style={{ width: '100%' }}
+              onClick={() => setProgressOpen(true)}
+            >
+              <SvgIcon path={ICONS.progress} />
               ثبت درصد پیشرفت
             </button>
+
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              style={{ width: '100%', marginTop: 8 }}
+              onClick={() => setReturnOpen(true)}
+            >
+              <SvgIcon path={ICONS.close} />
+              عودت به رده بالاتر
+            </button>
+
+            <div className="alert alert-info" style={{ marginTop: 12 }}>
+              <SvgIcon path={ICONS.info} className="icon" />
+              <span className="small">
+                درصد تکمیل واقعی مستقل از نفرساعت ثبت شده است و با تأیید گزارش کارکرد یا ثبت مستقیم تعیین می‌شود.
+              </span>
+            </div>
           </div>
-          <p className="small muted" style={{ marginTop: 10 }}>
-            درصد تکمیل واقعی مستقل از نفرساعت مصرف‌شده است و با تأیید گزارش کارکرد ثبت می‌شود.
-          </p>
         </Card>
       </div>
 
-      <Card title="گزارش‌های کارکرد">
+      <Card>
+        <div className="card-head">
+          <div className="row" style={{ gap: 8 }}>
+            <span className="form-section-icon">
+              <SvgIcon path={ICONS.history} />
+            </span>
+            <h2>گزارش‌های کارکرد</h2>
+          </div>
+          {logs.data?.items?.length ? (
+            <span className="chip chip-muted">{logs.data.items.length} گزارش</span>
+          ) : null}
+        </div>
+
         {logs.isLoading ? (
           <Spinner />
         ) : logs.data?.items?.length ? (
@@ -160,13 +331,32 @@ export default function TaskDetailPage() {
                 {logs.data.items.map((log) => (
                   <tr key={log.id}>
                     <td>{formatDate(log.workDate)}</td>
-                    <td>{log.userFullName}</td>
-                    <td>{formatHours(log.hoursSpent)}</td>
-                    <td>{log.completionPercentage === null ? '—' : formatPercent(log.completionPercentage)}</td>
+                    <td>
+                      <div className="user-cell">
+                        <span className="avatar avatar-sm" aria-hidden="true">
+                          {log.userFullName?.charAt(0) ?? '؟'}
+                        </span>
+                        <span className="user-cell-name">{log.userFullName}</span>
+                      </div>
+                    </td>
+                    <td>
+                      <span className="chip chip-primary">{formatHours(log.hoursSpent)}</span>
+                    </td>
+                    <td>
+                      {log.completionPercentage === null ? (
+                        <span className="muted">—</span>
+                      ) : (
+                        <span className="chip chip-tertiary">{formatPercent(log.completionPercentage)}</span>
+                      )}
+                    </td>
                     <td className="wrap">{log.description}</td>
                     <td>
                       <Badge map={WORKLOG_STATUS} value={log.approvalStatus} />
-                      {log.rejectionReason ? <div className="small muted">دلیل: {log.rejectionReason}</div> : null}
+                      {log.rejectionReason ? (
+                        <div className="small muted" style={{ marginTop: 4 }}>
+                          دلیل: {log.rejectionReason}
+                        </div>
+                      ) : null}
                     </td>
                     <td>{log.approvedByName || '—'}</td>
                   </tr>
@@ -179,22 +369,101 @@ export default function TaskDetailPage() {
         )}
       </Card>
 
-      {progressOpen ? <ProgressModal id={id} onClose={() => setProgressOpen(false)} /> : null}
+      {progressOpen ? <ProgressModal id={id} initialValue={completionValue} onClose={() => setProgressOpen(false)} /> : null}
+      {returnOpen ? <ReturnTaskModal id={id} onClose={() => setReturnOpen(false)} /> : null}
       {logOpen ? <WorkLogModal id={id} onClose={() => setLogOpen(false)} /> : null}
     </>
   )
 }
 
-function ProgressModal({ id, onClose }) {
-  const [percentage, setPercentage] = useState(50)
+function ReturnTaskModal({ id, onClose }) {
+  const [reason, setReason] = useState('')
+  const [message, setMessage] = useState('')
+  const [changeStatus, { isLoading }] = useChangeTaskStatusMutation()
+
+  const submit = async (event) => {
+    event.preventDefault()
+    setMessage('')
+    const trimmed = reason.trim()
+    if (!trimmed) {
+      setMessage('ثبت توضیح برای عودت به رده بالاتر الزامی است.')
+      return
+    }
+    try {
+      await changeStatus({ id, targetStatus: 6, reason: trimmed }).unwrap() // OnHold
+      onClose()
+    } catch (err) {
+      setMessage(err?.data?.detail ?? 'عودت وظیفه انجام نشد.')
+    }
+  }
+
+  return (
+    <Modal title="عودت به رده بالاتر" onClose={onClose}>
+      {message ? (
+        <div className="alert alert-error" style={{ marginBottom: 14 }}>
+          {message}
+        </div>
+      ) : null}
+
+      <form onSubmit={submit}>
+        <div className="form-section" style={{ marginBottom: 0 }}>
+          <div className="form-section-head">
+            <span className="form-section-icon">
+              <SvgIcon path={ICONS.info} />
+            </span>
+            <div>
+              <h3>عودت وظیفه</h3>
+              <p className="small muted">
+              وضعیت وظیفه به متوقف منتقل می‌شود تا سرپرست/مدیر بتواند بررسی و مجدداً ارجاع دهد.
+              </p>
+            </div>
+          </div>
+
+          <Field
+            label={
+              <>
+                <SvgIcon path={ICONS.notes} className="icon field-icon" />
+                <span>توضیح علت عودت (الزامی)</span>
+              </>
+            }
+            style={{ marginBottom: 0 }}
+          >
+            <textarea
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+              placeholder="علت عودت را بنویسید…"
+              required
+            />
+          </Field>
+        </div>
+
+        <div className="modal-actions">
+          <button type="button" className="btn btn-ghost" onClick={onClose}>
+            <SvgIcon path={ICONS.close} />
+            انصراف
+          </button>
+          <button type="submit" className="btn" disabled={isLoading}>
+            <SvgIcon path={ICONS.check} />
+            {isLoading ? 'در حال ثبت…' : 'ثبت عودت'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
+function ProgressModal({ id, initialValue = 50, onClose }) {
+  const [percentage, setPercentage] = useState(initialValue)
   const [message, setMessage] = useState('')
   const [setProgress, { isLoading }] = useSetTaskProgressMutation()
+
+  const clamped = Math.max(0, Math.min(100, Number(percentage) || 0))
 
   const submit = async (event) => {
     event.preventDefault()
     setMessage('')
     try {
-      await setProgress({ id, percentage: Number(percentage) }).unwrap()
+      await setProgress({ id, percentage: clamped }).unwrap()
       onClose()
     } catch (err) {
       setMessage(err?.data?.detail ?? 'ثبت پیشرفت انجام نشد.')
@@ -203,23 +472,65 @@ function ProgressModal({ id, onClose }) {
 
   return (
     <Modal title="ثبت درصد پیشرفت" onClose={onClose}>
-      {message ? <div className="alert alert-error" style={{ marginBottom: 12 }}>{message}</div> : null}
+      {message ? (
+        <div className="alert alert-error" style={{ marginBottom: 14 }}>
+          {message}
+        </div>
+      ) : null}
+
       <form onSubmit={submit}>
-        <Field label="درصد تکمیل (۰ تا ۱۰۰)">
-          <input
-            type="number"
-            min="0"
-            max="100"
-            value={percentage}
-            onChange={(event) => setPercentage(event.target.value)}
-          />
-        </Field>
-        <div className="row" style={{ justifyContent: 'flex-end' }}>
+        <div className="form-section" style={{ marginBottom: 0 }}>
+          <div className="form-section-head">
+            <span className="form-section-icon">
+              <SvgIcon path={ICONS.progress} />
+            </span>
+            <div>
+              <h3>به‌روزرسانی درصد تکمیل</h3>
+              <p className="small muted">میزان پیشرفت واقعی وظیفه را بین ۰ تا ۱۰۰ درصد مشخص کنید</p>
+            </div>
+          </div>
+
+          <Field
+            label={
+              <>
+                <SvgIcon path={ICONS.bolt} className="icon field-icon" />
+                <span>درصد تکمیل (۰ تا ۱۰۰)</span>
+              </>
+            }
+          >
+            <div className="row" style={{ gap: 14 }}>
+              <input
+                type="range"
+                min="0"
+                max="100"
+                value={clamped}
+                onChange={(event) => setPercentage(event.target.value)}
+                style={{ flex: 1, minHeight: 36, padding: 0, accentColor: 'var(--primary)' }}
+              />
+              <input
+                type="number"
+                min="0"
+                max="100"
+                value={percentage}
+                onChange={(event) => setPercentage(event.target.value)}
+                style={{ width: 96, textAlign: 'center', fontWeight: 600 }}
+              />
+            </div>
+          </Field>
+
+          <div className="progress" aria-hidden="true">
+            <span style={{ width: `${clamped}%` }} />
+          </div>
+        </div>
+
+        <div className="modal-actions">
           <button type="button" className="btn btn-ghost" onClick={onClose}>
+            <SvgIcon path={ICONS.close} />
             انصراف
           </button>
           <button type="submit" className="btn" disabled={isLoading}>
-            ثبت
+            <SvgIcon path={ICONS.check} />
+            {isLoading ? 'در حال ثبت…' : 'ثبت'}
           </button>
         </div>
       </form>
@@ -229,8 +540,9 @@ function ProgressModal({ id, onClose }) {
 
 function WorkLogModal({ id, onClose }) {
   const today = new Date().toISOString().slice(0, 10)
+  const todayIso = new Date(`${today}T00:00:00.000Z`).toISOString()
   const [form, setForm] = useState({
-    workDate: today,
+    workDate: todayIso,
     hoursSpent: '',
     description: '',
     completionPercentage: '',
@@ -246,7 +558,7 @@ function WorkLogModal({ id, onClose }) {
     try {
       await createWorkLog({
         workTaskId: id,
-        workDate: new Date(form.workDate).toISOString(),
+        workDate: form.workDate,
         hoursSpent: Number(form.hoursSpent),
         description: form.description,
         completionPercentage: form.completionPercentage === '' ? null : Number(form.completionPercentage),
@@ -259,45 +571,108 @@ function WorkLogModal({ id, onClose }) {
 
   return (
     <Modal title="ثبت گزارش کارکرد" onClose={onClose}>
-      {message ? <div className="alert alert-error" style={{ marginBottom: 12 }}>{message}</div> : null}
+      {message ? (
+        <div className="alert alert-error" style={{ marginBottom: 14 }}>
+          {message}
+        </div>
+      ) : null}
+
       <form onSubmit={submit}>
-        <div className="grid grid-2">
-          <Field label="تاریخ کار">
-            <input type="date" value={form.workDate} onChange={(event) => update('workDate', event.target.value)} required />
-          </Field>
-          <Field label="ساعت کارکرد" hint="بیشتر از صفر و حداکثر ۲۴ ساعت">
-            <input
-              type="number"
-              min="0.25"
-              max="24"
-              step="0.25"
-              value={form.hoursSpent}
-              onChange={(event) => update('hoursSpent', event.target.value)}
+        <div className="form-section">
+          <div className="form-section-head">
+            <span className="form-section-icon">
+              <SvgIcon path={ICONS.clock} />
+            </span>
+            <div>
+              <h3>زمان و میزان کارکرد</h3>
+              <p className="small muted">تاریخ انجام کار، ساعت مصرف‌شده و درصد پیشرفت اعلامی را وارد کنید</p>
+            </div>
+          </div>
+
+          <div className="form-grid">
+            <Field
+              label={
+                <>
+                  <SvgIcon path={ICONS.calendar} className="icon field-icon" />
+                  <span>تاریخ کار</span>
+                </>
+              }
+            >
+              <PersianDatePicker
+                value={form.workDate}
+                onChange={(value) => update('workDate', value)}
+                required
+              />
+            </Field>
+
+            <Field
+              label={
+                <>
+                  <SvgIcon path={ICONS.clock} className="icon field-icon" />
+                  <span>ساعت کارکرد</span>
+                </>
+              }
+              hint="بیشتر از صفر و حداکثر ۲۴ ساعت"
+            >
+              <input
+                type="number"
+                min="0.25"
+                max="24"
+                step="0.25"
+                value={form.hoursSpent}
+                onChange={(event) => update('hoursSpent', event.target.value)}
+                placeholder="مثلاً ۲.۵"
+                required
+              />
+            </Field>
+
+            <Field
+              label={
+                <>
+                  <SvgIcon path={ICONS.progress} className="icon field-icon" />
+                  <span>درصد پیشرفت وظیفه (اختیاری)</span>
+                </>
+              }
+              hint="پس از تأیید مدیر، درصد تکمیل وظیفه را تعیین می‌کند."
+              className="span-2"
+            >
+              <ProgressSlider
+                name="completionPercentage"
+                value={form.completionPercentage}
+                onChange={(value) => update('completionPercentage', value)}
+                disabled={isLoading}
+              />
+            </Field>
+          </div>
+        </div>
+
+        <div className="form-section" style={{ marginBottom: 0 }}>
+          <Field
+            label={
+              <>
+                <SvgIcon path={ICONS.notes} className="icon field-icon" />
+                <span>شرح فعالیت</span>
+              </>
+            }
+            style={{ marginBottom: 0 }}
+          >
+            <textarea
+              value={form.description}
+              onChange={(event) => update('description', event.target.value)}
+              placeholder="شرح دقیق اقدامات انجام‌شده در این بازه زمانی را بنویسید…"
               required
             />
           </Field>
         </div>
 
-        <Field label="درصد پیشرفت وظیفه (اختیاری)" hint="پس از تأیید مدیر، درصد تکمیل وظیفه را تعیین می‌کند.">
-          <input
-            type="number"
-            min="0"
-            max="100"
-            value={form.completionPercentage}
-            onChange={(event) => update('completionPercentage', event.target.value)}
-          />
-        </Field>
-
-        <Field label="شرح فعالیت">
-          <textarea value={form.description} onChange={(event) => update('description', event.target.value)} required />
-        </Field>
-
-        <div className="row" style={{ justifyContent: 'flex-end' }}>
+        <div className="modal-actions">
           <button type="button" className="btn btn-ghost" onClick={onClose}>
+            <SvgIcon path={ICONS.close} />
             انصراف
           </button>
           <button type="submit" className="btn" disabled={isLoading}>
-            ثبت گزارش
+            <SvgIcon path={ICONS.plus} />
+            {isLoading ? 'در حال ثبت…' : 'ثبت گزارش'}
           </button>
         </div>
       </form>

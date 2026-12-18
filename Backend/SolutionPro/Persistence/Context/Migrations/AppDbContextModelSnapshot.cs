@@ -446,6 +446,12 @@ namespace Persistence.Context.Migrations
                     b.Property<DateTime?>("DueAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<decimal>("EstimatedHours")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(7, 2)
+                        .HasColumnType("decimal(7,2)")
+                        .HasDefaultValue(0m);
+
                     b.Property<bool>("IsCurrent")
                         .HasColumnType("bit");
 
@@ -592,6 +598,9 @@ namespace Persistence.Context.Migrations
                         .HasColumnType("nvarchar(200)");
 
                     b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("VisitDate")
                         .HasColumnType("datetime2");
 
                     b.HasKey("Id");
@@ -925,6 +934,10 @@ namespace Persistence.Context.Migrations
                     b.Property<string>("PasswordHash")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("PersonnelNumber")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
                     b.Property<string>("PhoneNumber")
                         .HasColumnType("nvarchar(max)");
 
@@ -933,6 +946,10 @@ namespace Persistence.Context.Migrations
 
                     b.Property<Guid?>("PositionId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Rank")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
 
                     b.Property<string>("SecurityStamp")
                         .HasColumnType("nvarchar(max)");
@@ -957,6 +974,10 @@ namespace Persistence.Context.Migrations
                         .HasFilter("[NormalizedUserName] IS NOT NULL");
 
                     b.HasIndex("OrganizationalUnitId");
+
+                    b.HasIndex("PersonnelNumber")
+                        .IsUnique()
+                        .HasFilter("[PersonnelNumber] IS NOT NULL");
 
                     b.ToTable("AspNetUsers", (string)null);
                 });
