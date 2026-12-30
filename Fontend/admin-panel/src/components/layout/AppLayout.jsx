@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { clearCredentials, selectRoles } from '../../features/auth/authSlice'
+import ProfileModal from '../../features/profile/ProfileModal'
 import { ROLE_LABELS } from '../../lib/statusMaps'
 
 const STAFF = ['SystemAdministrator', 'ITManager', 'ITSupervisor', 'ITExpert', 'Auditor']
@@ -79,6 +80,7 @@ export default function AppLayout() {
   const user = useSelector((state) => state.auth.user)
   const roles = useSelector(selectRoles)
   const [theme, setTheme] = useState(getInitialTheme)
+  const [profileOpen, setProfileOpen] = useState(false)
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme)
@@ -149,13 +151,18 @@ export default function AppLayout() {
               <span>{theme === 'dark' ? 'تم روشن' : 'تم دارک'}</span>
             </button>
 
-            <div className="topbar-user">
+            <button
+              type="button"
+              className="topbar-user topbar-user-btn"
+              onClick={() => setProfileOpen(true)}
+              title="مشاهده پروفایل و تغییر رمز عبور"
+              aria-label="مشاهده پروفایل و تغییر رمز عبور"
+            >
               <span className="avatar" aria-hidden="true">
                 {user?.fullName?.charAt(0) ?? '؟'}
               </span>
               <span>{user?.fullName}</span>
-            </div>
-
+            </button>
             <button type="button" className="btn btn-ghost btn-sm" onClick={logout}>
               <Icon path={ICONS.logout} />
               خروج
@@ -167,6 +174,8 @@ export default function AppLayout() {
           <Outlet />
         </main>
       </div>
+
+      {profileOpen ? <ProfileModal onClose={() => setProfileOpen(false)} /> : null}
     </div>
   )
 }

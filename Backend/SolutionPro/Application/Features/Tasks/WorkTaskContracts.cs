@@ -14,6 +14,19 @@ public sealed record TaskAssignmentDto
     public DateTime AssignedAt { get; init; }
 }
 
+/// <summary>One active assignee's share of the work on a shared task, so every role sees who did what.</summary>
+public sealed record TaskAssigneeProgressDto
+{
+    public Guid UserId { get; init; }
+    public string UserFullName { get; init; } = string.Empty;
+    public ResponsibilityType ResponsibilityType { get; init; }
+    public decimal ApprovedHours { get; init; }
+    public decimal PendingHours { get; init; }
+    public int LogCount { get; init; }
+    public int? LatestCompletionPercentage { get; init; }
+    public DateTime? LastWorkDate { get; init; }
+}
+
 public record WorkTaskListItemDto
 {
     public Guid Id { get; init; }
@@ -42,6 +55,7 @@ public sealed record WorkTaskDetailDto : WorkTaskListItemDto
     public string CreatedByName { get; init; } = string.Empty;
     public Guid? ParentTaskId { get; init; }
     public IReadOnlyList<TaskAssignmentDto> Assignments { get; init; } = Array.Empty<TaskAssignmentDto>();
+    public IReadOnlyList<TaskAssigneeProgressDto> AssigneeProgress { get; init; } = Array.Empty<TaskAssigneeProgressDto>();
     public IReadOnlyList<Guid> SubTaskIds { get; init; } = Array.Empty<Guid>();
     public decimal PendingHours { get; init; }
 }

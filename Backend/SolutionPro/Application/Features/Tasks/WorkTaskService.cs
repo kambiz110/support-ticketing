@@ -198,6 +198,8 @@ public class WorkTaskService : IWorkTaskService
 
         var today = _timeProvider.GetUtcNow().UtcDateTime.Date;
 
+        var assigneeProgress = await BuildAssigneeProgressAsync(task.Assignments, users, id, cancellationToken);
+
         return new WorkTaskDetailDto
         {
             Id = task.Id,
@@ -235,6 +237,7 @@ public class WorkTaskService : IWorkTaskService
                 IsActive = a.IsActive,
                 AssignedAt = a.AssignedAt
             }).ToList(),
+            AssigneeProgress = assigneeProgress,
             SubTaskIds = await _db.WorkTasks.AsNoTracking()
                 .Where(t => t.ParentTaskId == task.Id)
                 .Select(t => t.Id)
@@ -501,21 +504,19 @@ public class WorkTaskService : IWorkTaskService
         SetTaskProgressRequest request,
         CancellationToken cancellationToken)
     {
+        // On a shared task the overall percentage is a management figure derived from approved reports.
+        // Each assignee reports their own progress through work logs instead of overwriting the shared value.
+        if (!CanManage)
+        {
+            throw new ForbiddenAccessException("ثبت درصد پیشرفت وظیفه تنها برای مدیر یا سرپرست مجاز است.");
+        }
+
         var task = await _db.WorkTasks
             .Include(t => t.Assignments)
             .FirstOrDefaultAsync(t => t.Id == id, cancellationToken)
             ?? throw new NotFoundException("وظیفه", id);
 
-        if (CanManage)
-        {
-            await EnsureCanViewAsync(task, cancellationToken);
-        }
-
-        var isAssignedWorker = task.Assignments.Any(a => a.IsActive && a.UserId == CurrentUserId);
-        if (!CanManage && !isAssignedWorker)
-        {
-            throw new ForbiddenAccessException("ثبت پیشرفت تنها برای مسئولان وظیفه مجاز است.");
-        }
+        await EnsureCanViewAsync(task, cancellationToken);
 
         task.SetCompletionPercentage(request.Percentage);
         await _db.SaveChangesAsync(cancellationToken);
@@ -535,6 +536,66 @@ public class WorkTaskService : IWorkTaskService
         }
 
         return scope;
+    }
+
+    /// <summary>
+    /// Summarises each active assignee's effort and latest approved progress on the task. Keeping the
+    /// per-person numbers on the server means an assignee, the team supervisor and the IT manager all
+    /// see the same breakdown instead of only the last reported percentage.
+    /// </summary>
+    private async Task<IReadOnlyList<TaskAssigneeProgressDto>> BuildAssigneeProgressAsync(
+        ICollection<TaskAssignment> assignments,
+        IReadOnlyDictionary<Guid, UserSummaryDto> users,
+        Guid taskId,
+        CancellationToken cancellationToken)
+    {
+        var activeAssignments = assignments.Where(a => a.IsActive).ToList();
+        if (activeAssignments.Count == 0)
+        {
+            return Array.Empty<TaskAssigneeProgressDto>();
+        }
+
+        var logs = await _db.WorkLogs
+            .AsNoTracking()
+            .Where(w => w.WorkTaskId == taskId)
+            .Select(w => new
+            {
+                w.UserId,
+                w.HoursSpent,
+                w.ApprovalStatus,
+                w.CompletionPercentage,
+                w.WorkDate,
+                w.CreatedAt
+            })
+            .ToListAsync(cancellationToken);
+
+        return activeAssignments
+            .Select(assignment =>
+            {
+                var mine = logs.Where(l => l.UserId == assignment.UserId).ToList();
+                var counted = mine.Where(l => l.ApprovalStatus != WorkLogApprovalStatus.Rejected).ToList();
+                var latestPercentage = mine
+                    .Where(l => l.ApprovalStatus == WorkLogApprovalStatus.Approved && l.CompletionPercentage.HasValue)
+                    .OrderByDescending(l => l.WorkDate)
+                    .ThenByDescending(l => l.CreatedAt)
+                    .Select(l => l.CompletionPercentage)
+                    .FirstOrDefault();
+
+                return new TaskAssigneeProgressDto
+                {
+                    UserId = assignment.UserId,
+                    UserFullName = users.TryGetValue(assignment.UserId, out var assignee) ? assignee.FullName : string.Empty,
+                    ResponsibilityType = assignment.ResponsibilityType,
+                    ApprovedHours = mine.Where(l => l.ApprovalStatus == WorkLogApprovalStatus.Approved).Sum(l => l.HoursSpent),
+                    PendingHours = mine.Where(l => l.ApprovalStatus == WorkLogApprovalStatus.Pending).Sum(l => l.HoursSpent),
+                    LogCount = counted.Count,
+                    LatestCompletionPercentage = latestPercentage,
+                    LastWorkDate = counted.Count == 0 ? null : counted.Max(l => l.WorkDate)
+                };
+            })
+            .OrderByDescending(p => p.ApprovedHours)
+            .ThenByDescending(p => p.PendingHours)
+            .ToList();
     }
 
     private async Task EnsureAssigneesExistAsync(IReadOnlyList<Guid> userIds, CancellationToken cancellationToken)

@@ -2035,6 +2035,70 @@ textarea {
   }
 }
 
+/* Profile button in the top bar + profile dialog tabs (M3 style) */
+.topbar-user-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  padding: 3px 10px 3px 3px;
+  border-radius: var(--shape-full);
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  transition: background var(--duration-short) var(--ease-standard),
+    border-color var(--duration-short) var(--ease-standard);
+}
+
+.topbar-user-btn:hover {
+  background: var(--surface-container-high);
+  border-color: var(--outline-variant);
+}
+
+.topbar-user-btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--outline-variant);
+  margin-bottom: 18px;
+  overflow-x: auto;
+}
+
+.tab {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  padding: 10px 14px;
+  margin-bottom: -1px;
+  font: inherit;
+  font-size: 0.88rem;
+  color: var(--on-surface-variant);
+  cursor: pointer;
+  border-radius: var(--shape-sm) var(--shape-sm) 0 0;
+  white-space: nowrap;
+  transition: background var(--duration-short) var(--ease-standard), color var(--duration-short) var(--ease-standard);
+}
+
+.tab:hover {
+  background: var(--surface-container-highest);
+  color: var(--on-surface);
+}
+
+.tab.active {
+  color: var(--primary);
+  border-bottom-color: var(--primary);
+  font-weight: 600;
+}
+
+.tab:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+/* Detail page: main column + side column */
 .detail-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 320px;

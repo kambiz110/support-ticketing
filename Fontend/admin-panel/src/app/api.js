@@ -379,6 +379,7 @@ export const {
   useLoginMutation,
   useRegisterMutation,
   useMeQuery,
+  useChangePasswordMutation,
   useGetSummaryQuery,
   useGetCurrentActionsQuery,
   useGetWorkloadQuery,

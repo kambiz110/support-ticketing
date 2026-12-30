@@ -8,12 +8,13 @@ import {
   useGetWorkLogsQuery,
   useSetTaskProgressMutation,
 } from '../../app/api'
-import { selectHasRole } from '../auth/authSlice'
+import { selectRoles } from '../auth/authSlice'
 import { Badge, Card, ErrorAlert, Field, Modal, Spinner } from '../../components/ui'
 import PersianDatePicker from '../../components/PersianDatePicker'
 import ProgressSlider from '../../components/ProgressSlider'
-import { TASK_STATUS, WORKLOG_STATUS } from '../../lib/statusMaps'
+import { RESPONSIBILITY_TYPE, TASK_STATUS, WORKLOG_STATUS } from '../../lib/statusMaps'
 import { formatDate, formatHours, formatPercent } from '../../lib/format'
+import { describeApiError } from '../../lib/apiError'
 
 const SUPERVISORS = ['SystemAdministrator', 'ITManager', 'ITSupervisor']
 
@@ -60,7 +61,11 @@ const ICONS = {
 
 export default function TaskDetailPage() {
   const { id } = useParams()
-  const canManage = useSelector((state) => selectHasRole(state, SUPERVISORS))
+  const roles = useSelector(selectRoles)
+  const myId = useSelector((state) => state.auth.user?.id)
+  // SystemAdministrator, ITManager and ITSupervisor may manage and approve every task.
+  const isApprover = roles.some((role) => SUPERVISORS.includes(role))
+  const canManage = isApprover
 
   const { data, isLoading, error } = useGetTaskQuery(id)
   const logs = useGetWorkLogsQuery({ workTaskId: id, pageSize: 50 })
@@ -75,6 +80,11 @@ export default function TaskDetailPage() {
 
   const activeAssignees = data.assignments?.filter((assignment) => assignment.isActive) ?? []
   const completionValue = Math.max(0, Math.min(100, Number(data.completionPercentage ?? 0)))
+  // A shared task can have several assignees: each one acts and reports only for themselves,
+  // while supervisors and managers see the full breakdown and approve every report.
+  const isAssignee = (data.assignments ?? []).some((a) => a.isActive && a.userId === myId)
+  const canWork = isApprover || isAssignee
+  const assigneeProgress = data.assigneeProgress ?? []
 
   return (
     <>
@@ -108,10 +118,12 @@ export default function TaskDetailPage() {
 
         <div className="row">
           <Badge map={TASK_STATUS} value={data.status} />
-          <button type="button" className="btn btn-soft" onClick={() => setLogOpen(true)}>
-            <SvgIcon path={ICONS.plus} />
-            ثبت گزارش کارکرد
-          </button>
+          {canWork ? (
+            <button type="button" className="btn btn-soft" onClick={() => setLogOpen(true)}>
+              <SvgIcon path={ICONS.plus} />
+              ثبت گزارش کارکرد
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -247,56 +259,132 @@ export default function TaskDetailPage() {
             </div>
           </div>
 
-          <div className="row" style={{ gap: 8 }}>
-            {NEXT_STATUS.filter((item) => canManage || ![8, 9].includes(item.value)).map((item) => (
-              <button
-                key={item.value}
-                type="button"
-                className="btn btn-ghost btn-sm"
-                disabled={statusState.isLoading}
-                onClick={() => changeStatus({ id, targetStatus: item.value })}
+          {canWork ? (
+            <>
+              <div className="row" style={{ gap: 8 }}>
+                {NEXT_STATUS.filter((item) => canManage || ![8, 9].includes(item.value)).map((item) => (
+                  <button
+                    key={item.value}
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    disabled={statusState.isLoading}
+                    onClick={() => changeStatus({ id, targetStatus: item.value })}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+
+              <div
+                style={{
+                  marginTop: 16,
+                  paddingTop: 14,
+                  borderTop: '1px solid var(--outline-variant)',
+                }}
               >
-                {item.label}
-              </button>
-            ))}
-          </div>
+                {isApprover ? (
+                  <button
+                    type="button"
+                    className="btn btn-soft btn-sm"
+                    style={{ width: '100%' }}
+                    onClick={() => setProgressOpen(true)}
+                  >
+                    <SvgIcon path={ICONS.progress} />
+                    ثبت درصد پیشرفت
+                  </button>
+                ) : null}
 
-          <div
-            style={{
-              marginTop: 16,
-              paddingTop: 14,
-              borderTop: '1px solid var(--outline-variant)',
-            }}
-          >
-            <button
-              type="button"
-              className="btn btn-soft btn-sm"
-              style={{ width: '100%' }}
-              onClick={() => setProgressOpen(true)}
-            >
-              <SvgIcon path={ICONS.progress} />
-              ثبت درصد پیشرفت
-            </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  style={{ width: '100%', marginTop: isApprover ? 8 : 0 }}
+                  onClick={() => setReturnOpen(true)}
+                >
+                  <SvgIcon path={ICONS.close} />
+                  عودت به رده بالاتر
+                </button>
 
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              style={{ width: '100%', marginTop: 8 }}
-              onClick={() => setReturnOpen(true)}
-            >
-              <SvgIcon path={ICONS.close} />
-              عودت به رده بالاتر
-            </button>
-
-            <div className="alert alert-info" style={{ marginTop: 12 }}>
-              <SvgIcon path={ICONS.info} className="icon" />
-              <span className="small">
-                درصد تکمیل واقعی مستقل از نفرساعت ثبت شده است و با تأیید گزارش کارکرد یا ثبت مستقیم تعیین می‌شود.
-              </span>
-            </div>
-          </div>
+                <div className="alert alert-info" style={{ marginTop: 12 }}>
+                  <SvgIcon path={ICONS.info} className="icon" />
+                  <span className="small">
+                    {isApprover
+                      ? 'درصد تکمیل وظیفه از میانگین آخرین درصد تأییدشدهٔ مسئولان محاسبه می‌شود و با ثبت مستقیم نیز قابل تعیین است.'
+                      : 'شما مسئول این وظیفه هستید. پیشرفت خود را با «ثبت گزارش کارکرد» اعلام کنید؛ پس از تأیید سرپرست یا رئیس اداره در درصد تکمیل وظیفه لحاظ می‌شود.'}
+                  </span>
+                </div>
+              </div>
+            </>
+          ) : (
+            <p className="small muted">
+              شما مسئول این وظیفه نیستید؛ امکان ثبت اقدام برای شما فعال نیست.
+            </p>
+          )}
         </Card>
       </div>
+
+      <Card>
+        <div className="card-head">
+          <div className="row" style={{ gap: 8 }}>
+            <span className="form-section-icon">
+              <SvgIcon path={ICONS.team} />
+            </span>
+            <h2>مسئولان و سهم هر نفر</h2>
+          </div>
+          {assigneeProgress.length ? (
+            <span className="chip chip-muted">{assigneeProgress.length} مسئول</span>
+          ) : null}
+        </div>
+
+        {assigneeProgress.length === 0 ? (
+          <div className="empty">هنوز مسئولی برای این وظیفه ثبت نشده است.</div>
+        ) : (
+          <div className="table-wrap">
+            <table className="data">
+              <thead>
+                <tr>
+                  <th>مسئول</th>
+                  <th>نوع مسئولیت</th>
+                  <th>نفرساعت تأییدشده</th>
+                  <th>در انتظار تأیید</th>
+                  <th>آخرین درصد اعلامی</th>
+                  <th>تعداد گزارش</th>
+                </tr>
+              </thead>
+              <tbody>
+                {assigneeProgress.map((item) => (
+                  <tr key={item.userId}>
+                    <td>
+                      <div className="user-cell">
+                        <span className="avatar avatar-sm" aria-hidden="true">
+                          {item.userFullName?.charAt(0) ?? '؟'}
+                        </span>
+                        <span className="user-cell-name">{item.userFullName || '—'}</span>
+                        {item.userId === myId ? (
+                          <span className="badge badge-info">شما</span>
+                        ) : null}
+                      </div>
+                    </td>
+                    <td>
+                      <Badge map={RESPONSIBILITY_TYPE} value={item.responsibilityType} />
+                    </td>
+                    <td>{formatHours(item.approvedHours)}</td>
+                    <td>{formatHours(item.pendingHours)}</td>
+                    <td>
+                      {item.latestCompletionPercentage === null || item.latestCompletionPercentage === undefined
+                        ? '—'
+                        : formatPercent(item.latestCompletionPercentage)}
+                    </td>
+                    <td>{item.logCount}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="small muted" style={{ marginTop: 10 }}>
+              هر مسئول فقط گزارش‌های کارکرد خودش را می‌بیند؛ سرپرست گروه، رئیس اداره و مدیر سامانه همهٔ گزارش‌ها را می‌بینند و تأیید می‌کنند.
+            </p>
+          </div>
+        )}
+      </Card>
 
       <Card>
         <div className="card-head">
@@ -310,7 +398,11 @@ export default function TaskDetailPage() {
             <span className="chip chip-muted">{logs.data.items.length} گزارش</span>
           ) : null}
         </div>
-
+        <p className="small muted" style={{ marginBottom: 10 }}>
+          {isApprover
+            ? 'همهٔ گزارش‌های ثبت‌شدهٔ مسئولان این وظیفه نمایش داده می‌شود.'
+            : 'شما فقط گزارش‌های خودتان را می‌بینید؛ سرپرست گروه و رئیس اداره همهٔ گزارش‌ها را می‌بینند.'}
+        </p>
         {logs.isLoading ? (
           <Spinner />
         ) : logs.data?.items?.length ? (
@@ -466,7 +558,7 @@ function ProgressModal({ id, initialValue = 50, onClose }) {
       await setProgress({ id, percentage: clamped }).unwrap()
       onClose()
     } catch (err) {
-      setMessage(err?.data?.detail ?? 'ثبت پیشرفت انجام نشد.')
+      setMessage(describeApiError(err, 'ثبت پیشرفت انجام نشد.'))
     }
   }
 
@@ -565,7 +657,7 @@ function WorkLogModal({ id, onClose }) {
       }).unwrap()
       onClose()
     } catch (err) {
-      setMessage(err?.data?.detail ?? 'ثبت گزارش کارکرد انجام نشد.')
+      setMessage(describeApiError(err, 'ثبت گزارش کارکرد انجام نشد.'))
     }
   }
 

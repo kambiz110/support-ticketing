@@ -291,27 +291,22 @@ public class WorkLogService : IWorkLogService
 
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         log.Approve(CurrentUserId, now);
+        await _db.SaveChangesAsync(cancellationToken);
 
-        if (task is not null)
+        if (task is not null && task.RelatedRequestId.HasValue)
         {
-            // Approved progress is the authoritative completion percentage of the task.
-            if (log.CompletionPercentage.HasValue &&
-                task.Status is not (WorkTaskStatus.Cancelled or WorkTaskStatus.Verified))
-            {
-                task.SetCompletionPercentage(log.CompletionPercentage.Value);
-            }
-
-            if (task.RelatedRequestId.HasValue)
-            {
-                await AddRequestHistoryAsync(
-                    task.RelatedRequestId.Value,
-                    HistoryAction.WorkLogApproved,
-                    $"تأیید {log.HoursSpent:0.##} ساعت کارکرد",
-                    now,
-                    cancellationToken);
-            }
+            await AddRequestHistoryAsync(
+                task.RelatedRequestId.Value,
+                HistoryAction.WorkLogApproved,
+                $"تأیید {log.HoursSpent:0.##} ساعت کارکرد",
+                now,
+                cancellationToken);
         }
 
+        // Approved progress is the authoritative completion percentage of the task. On a shared task it is
+        // the average of each active assignee's latest approved percentage, so one expert finishing their
+        // part no longer overwrites the progress reported by the others.
+        await RecalculateCompletionAsync(log.WorkTaskId, cancellationToken);
         await _db.SaveChangesAsync(cancellationToken);
 
         return await BuildDtoAsync(log.Id, cancellationToken);
@@ -490,6 +485,53 @@ public class WorkLogService : IWorkLogService
         }
 
         throw new ForbiddenAccessException("بررسی گزارش کارکرد این وظیفه خارج از محدوده دسترسی شما مجاز نیست.");
+    }
+
+    /// <summary>
+    /// Sets the task completion from approved reports: every active assignee's latest approved percentage
+    /// counts once and the task shows their average.
+    /// </summary>
+    private async Task RecalculateCompletionAsync(Guid workTaskId, CancellationToken cancellationToken)
+    {
+        var task = await _db.WorkTasks.FirstOrDefaultAsync(t => t.Id == workTaskId, cancellationToken);
+        if (task is null || task.Status is WorkTaskStatus.Cancelled or WorkTaskStatus.Verified)
+        {
+            return;
+        }
+
+        var activeAssigneeIds = await _db.TaskAssignments
+            .AsNoTracking()
+            .Where(a => a.WorkTaskId == workTaskId && a.IsActive)
+            .Select(a => a.UserId)
+            .ToListAsync(cancellationToken);
+
+        var approved = await _db.WorkLogs
+            .AsNoTracking()
+            .Where(w => w.WorkTaskId == workTaskId &&
+                        w.ApprovalStatus == WorkLogApprovalStatus.Approved &&
+                        w.CompletionPercentage != null)
+            .Select(w => new { w.UserId, w.CompletionPercentage, w.WorkDate, w.CreatedAt })
+            .ToListAsync(cancellationToken);
+
+        if (activeAssigneeIds.Count > 0)
+        {
+            approved = approved.Where(w => activeAssigneeIds.Contains(w.UserId)).ToList();
+        }
+
+        var latestPerAssignee = approved
+            .GroupBy(w => w.UserId)
+            .Select(group => group
+                .OrderByDescending(w => w.WorkDate)
+                .ThenByDescending(w => w.CreatedAt)
+                .First().CompletionPercentage!.Value)
+            .ToList();
+
+        if (latestPerAssignee.Count == 0)
+        {
+            return;
+        }
+
+        task.SetCompletionPercentage((int)Math.Round(latestPerAssignee.Average(), MidpointRounding.AwayFromZero));
     }
 
     private async Task<WorkLogDto> BuildDtoAsync(Guid id, CancellationToken cancellationToken)

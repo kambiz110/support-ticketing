@@ -59,6 +59,12 @@ export const HISTORY_ACTION = {
   19: 'رد عملکرد',
 }
 
+export const RESPONSIBILITY_TYPE = {
+  1: { label: 'مسئول اصلی', tone: 'primary' },
+  2: { label: 'همکار', tone: 'info' },
+  3: { label: 'بازبین', tone: 'muted' },
+}
+
 export const ROLE_LABELS = {
   SystemAdministrator: 'مدیر سامانه',
   ITManager: 'رئیس اداره فناوری اطلاعات',
