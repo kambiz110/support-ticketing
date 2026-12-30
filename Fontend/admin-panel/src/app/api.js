@@ -166,9 +166,32 @@ export const api = createApi({
       query: ({ id, ...body }) => ({ url: `/tasks/${id}/assignments`, method: 'POST', body }),
       invalidatesTags: ['Task', 'Summary'],
     }),
+    removeTaskAssignment: builder.mutation({
+      query: ({ id, assignmentId }) => ({
+        url: `/tasks/${id}/assignments/${assignmentId}`,
+        method: 'DELETE',
+      }),
+      invalidatesTags: ['Task', 'Summary'],
+    }),
     changeTaskStatus: builder.mutation({
       query: ({ id, ...body }) => ({ url: `/tasks/${id}/status`, method: 'POST', body }),
       invalidatesTags: ['Task', 'Summary'],
+    }),
+    returnTaskToHigher: builder.mutation({
+      query: ({ id, reason }) => ({
+        url: `/tasks/${id}/return-higher`,
+        method: 'POST',
+        body: { reason },
+      }),
+      invalidatesTags: ['Task', 'Request', 'WorkLog', 'Summary'],
+    }),
+    resumeTask: builder.mutation({
+      query: ({ id, note }) => ({
+        url: `/tasks/${id}/resume`,
+        method: 'POST',
+        body: { note: note || null },
+      }),
+      invalidatesTags: ['Task', 'Request', 'WorkLog', 'Summary'],
     }),
     setTaskProgress: builder.mutation({
       query: ({ id, ...body }) => ({ url: `/tasks/${id}/progress`, method: 'POST', body }),
@@ -398,7 +421,10 @@ export const {
   useGetTaskQuery,
   useCreateTaskMutation,
   useAssignTaskMutation,
+  useRemoveTaskAssignmentMutation,
   useChangeTaskStatusMutation,
+  useReturnTaskToHigherMutation,
+  useResumeTaskMutation,
   useSetTaskProgressMutation,
   useGetWorkLogsQuery,
   useCreateWorkLogMutation,

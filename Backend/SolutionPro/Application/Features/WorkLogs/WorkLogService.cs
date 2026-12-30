@@ -193,9 +193,15 @@ public class WorkLogService : IWorkLogService
             }
         }
 
-        if (task.Status is WorkTaskStatus.Cancelled or WorkTaskStatus.Verified)
+        if (task.Status == WorkTaskStatus.OnHold)
         {
-            throw new DomainException("برای وظیفه لغوشده یا تأییدشده نمی‌توان کارکرد ثبت کرد.");
+            throw new DomainException(
+                "وظیفه در انتظار بررسی سرپرست یا مدیر است؛ تا بازگشت به جریان کار ثبت کارکرد ممکن نیست.");
+        }
+
+        if (task.Status is WorkTaskStatus.Cancelled or WorkTaskStatus.Verified or WorkTaskStatus.Completed)
+        {
+            throw new DomainException("برای وظیفه لغوشده، تکمیل‌شده یا تأییدشده نمی‌توان کارکرد ثبت کرد.");
         }
 
         var now = _timeProvider.GetUtcNow().UtcDateTime;
@@ -259,6 +265,17 @@ public class WorkLogService : IWorkLogService
             {
                 await EnsureReviewScopeAsync(task, log.UserId, cancellationToken);
             }
+        }
+
+        var taskStatus = await _db.WorkTasks
+            .AsNoTracking()
+            .Where(t => t.Id == log.WorkTaskId)
+            .Select(t => (WorkTaskStatus?)t.Status)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (taskStatus == WorkTaskStatus.OnHold)
+        {
+            throw new DomainException(
+                "وظیفه در انتظار بررسی سرپرست یا مدیر است؛ تا بازگشت به جریان کار ویرایش گزارش ممکن نیست.");
         }
 
         var now = _timeProvider.GetUtcNow().UtcDateTime;

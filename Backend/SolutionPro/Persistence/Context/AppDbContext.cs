@@ -38,6 +38,7 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, IdentityRole<Guid
     public DbSet<RequestHistory> RequestHistories => Set<RequestHistory>();
     public DbSet<WorkTask> WorkTasks => Set<WorkTask>();
     public DbSet<TaskAssignment> TaskAssignments => Set<TaskAssignment>();
+    public DbSet<TaskHistory> TaskHistories => Set<TaskHistory>();
     public DbSet<WorkLog> WorkLogs => Set<WorkLog>();
     public DbSet<Attachment> Attachments => Set<Attachment>();
 

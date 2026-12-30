@@ -72,3 +72,13 @@ public enum HistoryAction
     WorkLogApproved = 18,
     WorkLogRejected = 19
 }
+
+public enum TaskHistoryAction
+{
+    StatusChanged = 1,
+    ReturnedToHigher = 2,
+    Resumed = 3,
+    AssignmentAdded = 4,
+    AssignmentRemoved = 5,
+    Referred = 6
+}

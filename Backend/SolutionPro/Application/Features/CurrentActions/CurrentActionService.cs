@@ -91,6 +91,13 @@ public class CurrentActionService : ICurrentActionService
             taskQuery = taskQuery.Where(t => t.Assignments.Any(a => a.IsActive && a.UserId == currentUserId));
         }
 
+        // A task returned to a higher level is no longer actionable for the assignee; it becomes a
+        // review item for supervisors, managers and the system administrator.
+        if (!isManagerScope && !isSupervisorScope)
+        {
+            taskQuery = taskQuery.Where(t => t.Status != WorkTaskStatus.OnHold);
+        }
+
         var taskRows = await taskQuery
             .Select(t => new TaskRow
             {

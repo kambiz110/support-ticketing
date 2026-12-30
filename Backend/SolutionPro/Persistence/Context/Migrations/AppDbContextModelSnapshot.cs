@@ -739,6 +739,41 @@ namespace Persistence.Context.Migrations
                     b.ToTable("TaskAssignments", (string)null);
                 });
 
+            modelBuilder.Entity("SolutionPro.Domain.Tasks.TaskHistory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Action")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("FromStatus")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<Guid>("PerformedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int?>("ToStatus")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("WorkTaskId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkTaskId", "CreatedAt");
+
+                    b.ToTable("TaskHistories", (string)null);
+                });
+
             modelBuilder.Entity("SolutionPro.Domain.Tasks.WorkTask", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1149,6 +1184,17 @@ namespace Persistence.Context.Migrations
                     b.Navigation("WorkTask");
                 });
 
+            modelBuilder.Entity("SolutionPro.Domain.Tasks.TaskHistory", b =>
+                {
+                    b.HasOne("SolutionPro.Domain.Tasks.WorkTask", "WorkTask")
+                        .WithMany("History")
+                        .HasForeignKey("WorkTaskId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("WorkTask");
+                });
+
             modelBuilder.Entity("SolutionPro.Domain.Tasks.WorkTask", b =>
                 {
                     b.HasOne("SolutionPro.Domain.Tasks.WorkTask", "ParentTask")
@@ -1199,6 +1245,8 @@ namespace Persistence.Context.Migrations
             modelBuilder.Entity("SolutionPro.Domain.Tasks.WorkTask", b =>
                 {
                     b.Navigation("Assignments");
+
+                    b.Navigation("History");
 
                     b.Navigation("SubTasks");
 

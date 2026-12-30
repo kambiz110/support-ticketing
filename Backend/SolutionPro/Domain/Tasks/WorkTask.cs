@@ -38,6 +38,11 @@ public class WorkTask : AuditableEntity
 
     public ICollection<TaskAssignment> Assignments { get; set; } = new List<TaskAssignment>();
     public ICollection<WorkLogs.WorkLog> WorkLogs { get; set; } = new List<WorkLogs.WorkLog>();
+    public ICollection<TaskHistory> History { get; set; } = new List<TaskHistory>();
+
+    /// <summary>Statuses from which a task can be returned to a higher level for review.</summary>
+    public static bool CanReturnToHigher(WorkTaskStatus status) =>
+        status is WorkTaskStatus.Assigned or WorkTaskStatus.Accepted or WorkTaskStatus.InProgress or WorkTaskStatus.Blocked;
 
     /// <summary>Organization policy limits, kept as constants instead of magic numbers.</summary>
     public const decimal MaxEstimatedHours = 10000m;
@@ -137,6 +142,8 @@ public class WorkTask : AuditableEntity
         EstimatedHours = estimatedHours;
         Priority = priority;
 
+        var previousStatus = Status;
+
         foreach (var assignment in Assignments.Where(a => a.IsActive))
         {
             assignment.IsActive = false;
@@ -168,6 +175,16 @@ public class WorkTask : AuditableEntity
 
         // A referral always starts a fresh assignment cycle: the new assignee has not accepted yet.
         Status = WorkTaskStatus.Assigned;
+        History.Add(new TaskHistory
+        {
+            WorkTaskId = Id,
+            Action = TaskHistoryAction.Referred,
+            FromStatus = previousStatus,
+            ToStatus = WorkTaskStatus.Assigned,
+            PerformedByUserId = assignedByUserId,
+            Note = assigneeUserId.HasValue ? "ارجاع مجدد وظیفه به مسئول جدید" : "ارجاع مجدد وظیفه به گروه",
+            CreatedAt = now
+        });
     }
 
     public void EnsureAssigned()
@@ -265,7 +282,7 @@ public class WorkTask : AuditableEntity
         assignment.IsActive = false;
     }
 
-    public void ChangeStatus(WorkTaskStatus target)
+    public void ChangeStatus(WorkTaskStatus target, Guid? performedByUserId = null, DateTime? now = null, string? note = null)
     {
         var allowed = AllowedTransitions.TryGetValue(Status, out var targets) && targets.Contains(target);
         if (!allowed)
@@ -273,7 +290,131 @@ public class WorkTask : AuditableEntity
             throw new DomainException($"تغییر وضعیت وظیفه از «{Status}» به «{target}» مجاز نیست.");
         }
 
+        var previous = Status;
         Status = target;
+
+        if (performedByUserId.HasValue)
+        {
+            History.Add(new TaskHistory
+            {
+                WorkTaskId = Id,
+                Action = TaskHistoryAction.StatusChanged,
+                FromStatus = previous,
+                ToStatus = target,
+                PerformedByUserId = performedByUserId.Value,
+                Note = string.IsNullOrWhiteSpace(note) ? null : note.Trim(),
+                CreatedAt = now ?? DateTime.UtcNow
+            });
+        }
+    }
+
+    /// <summary>
+    /// Returns the task to a higher level for review. The task pauses as a whole for every assignee
+    /// (no work logs or status changes) until a supervisor or manager resumes or cancels it. The
+    /// reason and the actor are kept in the task history.
+    /// </summary>
+    public void ReturnToHigherLevel(Guid performedByUserId, string reason, DateTime now)
+    {
+        if (string.IsNullOrWhiteSpace(reason))
+        {
+            throw new DomainException("ثبت دلیل برای عودت به رده بالاتر الزامی است.");
+        }
+
+        if (Status == WorkTaskStatus.OnHold)
+        {
+            throw new DomainException("این وظیفه از قبل به رده بالاتر عودت داده شده و در انتظار بررسی است.");
+        }
+
+        if (!CanReturnToHigher(Status))
+        {
+            throw new DomainException("وظیفه در وضعیت فعلی قابل عودت به رده بالاتر نیست.");
+        }
+
+        var previous = Status;
+        Status = WorkTaskStatus.OnHold;
+        History.Add(new TaskHistory
+        {
+            WorkTaskId = Id,
+            Action = TaskHistoryAction.ReturnedToHigher,
+            FromStatus = previous,
+            ToStatus = WorkTaskStatus.OnHold,
+            PerformedByUserId = performedByUserId,
+            Note = TrimNote(reason),
+            CreatedAt = now
+        });
+    }
+
+    /// <summary>
+    /// Pauses a task because its linked request was returned to a higher level. A task that is
+    /// already paused or finished is left unchanged.
+    /// </summary>
+    public void HoldForReview(Guid performedByUserId, string? reason, DateTime now)
+    {
+        if (!CanReturnToHigher(Status))
+        {
+            return;
+        }
+
+        var previous = Status;
+        Status = WorkTaskStatus.OnHold;
+        History.Add(new TaskHistory
+        {
+            WorkTaskId = Id,
+            Action = TaskHistoryAction.ReturnedToHigher,
+            FromStatus = previous,
+            ToStatus = WorkTaskStatus.OnHold,
+            PerformedByUserId = performedByUserId,
+            Note = string.IsNullOrWhiteSpace(reason) ? "عودت درخواست مرتبط به رده بالاتر" : TrimNote(reason),
+            CreatedAt = now
+        });
+    }
+
+    /// <summary>Resumes a paused task after the higher-level review. Only the OnHold state may resume.</summary>
+    public void ResumeFromHold(Guid performedByUserId, string? note, DateTime now)
+    {
+        if (Status != WorkTaskStatus.OnHold)
+        {
+            throw new DomainException("فقط وظیفه عودت‌شده به رده بالاتر قابل بازگشت به جریان کار است.");
+        }
+
+        Status = WorkTaskStatus.InProgress;
+        History.Add(new TaskHistory
+        {
+            WorkTaskId = Id,
+            Action = TaskHistoryAction.Resumed,
+            FromStatus = WorkTaskStatus.OnHold,
+            ToStatus = WorkTaskStatus.InProgress,
+            PerformedByUserId = performedByUserId,
+            Note = string.IsNullOrWhiteSpace(note) ? null : TrimNote(note),
+            CreatedAt = now
+        });
+    }
+
+    /// <summary>Resumes a paused task because its linked request resumed.</summary>
+    public void ResumeByRequest(Guid performedByUserId, DateTime now)
+    {
+        if (Status != WorkTaskStatus.OnHold)
+        {
+            return;
+        }
+
+        Status = WorkTaskStatus.InProgress;
+        History.Add(new TaskHistory
+        {
+            WorkTaskId = Id,
+            Action = TaskHistoryAction.Resumed,
+            FromStatus = WorkTaskStatus.OnHold,
+            ToStatus = WorkTaskStatus.InProgress,
+            PerformedByUserId = performedByUserId,
+            Note = "بازگشت درخواست مرتبط به جریان کار",
+            CreatedAt = now
+        });
+    }
+
+    private static string TrimNote(string note)
+    {
+        var trimmed = note.Trim();
+        return trimmed.Length <= 2000 ? trimmed : trimmed[..2000];
     }
 
     public void SetCompletionPercentage(int percentage)

@@ -58,6 +58,22 @@ public sealed record WorkTaskDetailDto : WorkTaskListItemDto
     public IReadOnlyList<TaskAssigneeProgressDto> AssigneeProgress { get; init; } = Array.Empty<TaskAssigneeProgressDto>();
     public IReadOnlyList<Guid> SubTaskIds { get; init; } = Array.Empty<Guid>();
     public decimal PendingHours { get; init; }
+
+    /// <summary>Latest return while the task is OnHold; null when the task is not waiting for review.</summary>
+    public TaskHistoryDto? ReturnInfo { get; init; }
+    public IReadOnlyList<TaskHistoryDto> History { get; init; } = Array.Empty<TaskHistoryDto>();
+}
+
+public sealed record TaskHistoryDto
+{
+    public Guid Id { get; init; }
+    public TaskHistoryAction Action { get; init; }
+    public WorkTaskStatus? FromStatus { get; init; }
+    public WorkTaskStatus? ToStatus { get; init; }
+    public Guid PerformedByUserId { get; init; }
+    public string PerformedByName { get; init; } = string.Empty;
+    public string? Note { get; init; }
+    public DateTime CreatedAt { get; init; }
 }
 
 public sealed record CreateWorkTaskRequest
@@ -96,10 +112,22 @@ public sealed record ChangeWorkTaskStatusRequest
     public WorkTaskStatus TargetStatus { get; init; }
 
     /// <summary>
-    /// Required when the task is returned to a higher level (OnHold). The current model has no task
-    /// action-history table, so the reason is validated server-side but not persisted.
+    /// Required when the task is sent to OnHold. Prefer POST /tasks/{id}/return-higher, which records
+    /// the reason and the actor in the task history.
     /// </summary>
     public string? Reason { get; init; }
+}
+
+public sealed record ReturnTaskRequest
+{
+    /// <summary>Mandatory explanation of why the task goes back to a higher level.</summary>
+    public string Reason { get; init; } = string.Empty;
+}
+
+public sealed record ResumeTaskRequest
+{
+    /// <summary>Optional instruction for the assignees when the task returns to work.</summary>
+    public string? Note { get; init; }
 }
 
 public sealed record SetTaskProgressRequest
@@ -150,6 +178,16 @@ public interface IWorkTaskService
     Task<WorkTaskDetailDto> ChangeStatusAsync(
         Guid id,
         ChangeWorkTaskStatusRequest request,
+        CancellationToken cancellationToken);
+
+    Task<WorkTaskDetailDto> ReturnToHigherLevelAsync(
+        Guid id,
+        ReturnTaskRequest request,
+        CancellationToken cancellationToken);
+
+    Task<WorkTaskDetailDto> ResumeAsync(
+        Guid id,
+        ResumeTaskRequest request,
         CancellationToken cancellationToken);
 
     Task<WorkTaskDetailDto> SetProgressAsync(Guid id, SetTaskProgressRequest request, CancellationToken cancellationToken);

@@ -29,6 +29,7 @@ public interface IApplicationDbContext
     DbSet<RequestHistory> RequestHistories { get; }
     DbSet<WorkTask> WorkTasks { get; }
     DbSet<TaskAssignment> TaskAssignments { get; }
+    DbSet<TaskHistory> TaskHistories { get; }
     DbSet<WorkLog> WorkLogs { get; }
     DbSet<Attachment> Attachments { get; }
 

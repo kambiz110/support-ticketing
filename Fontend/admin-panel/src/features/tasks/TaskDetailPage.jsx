@@ -2,17 +2,22 @@ import { useState } from 'react'
 import { useSelector } from 'react-redux'
 import { Link, useParams } from 'react-router-dom'
 import {
+  useAssignTaskMutation,
   useChangeTaskStatusMutation,
   useCreateWorkLogMutation,
   useGetTaskQuery,
+  useGetUsersQuery,
   useGetWorkLogsQuery,
+  useRemoveTaskAssignmentMutation,
+  useResumeTaskMutation,
+  useReturnTaskToHigherMutation,
   useSetTaskProgressMutation,
 } from '../../app/api'
 import { selectRoles } from '../auth/authSlice'
 import { Badge, Card, ErrorAlert, Field, Modal, Spinner } from '../../components/ui'
 import PersianDatePicker from '../../components/PersianDatePicker'
 import ProgressSlider from '../../components/ProgressSlider'
-import { RESPONSIBILITY_TYPE, TASK_STATUS, WORKLOG_STATUS } from '../../lib/statusMaps'
+import { RESPONSIBILITY_TYPE, TASK_HISTORY_ACTION, TASK_STATUS, WORKLOG_STATUS } from '../../lib/statusMaps'
 import { formatDate, formatHours, formatPercent } from '../../lib/format'
 import { describeApiError } from '../../lib/apiError'
 
@@ -22,7 +27,6 @@ const NEXT_STATUS = [
   { value: 3, label: 'پذیرش وظیفه' },
   { value: 4, label: 'شروع کار' },
   { value: 5, label: 'مسدود شد' },
-  { value: 6, label: 'متوقف شد' },
   { value: 7, label: 'تکمیل شد' },
   { value: 8, label: 'تأیید نهایی' },
   { value: 9, label: 'لغو وظیفه' },
@@ -72,7 +76,18 @@ export default function TaskDetailPage() {
   const [changeStatus, statusState] = useChangeTaskStatusMutation()
   const [progressOpen, setProgressOpen] = useState(false)
   const [returnOpen, setReturnOpen] = useState(false)
+  const [resumeOpen, setResumeOpen] = useState(false)
   const [logOpen, setLogOpen] = useState(false)
+  const [actionError, setActionError] = useState('')
+
+  const applyStatus = async (targetStatus) => {
+    setActionError('')
+    try {
+      await changeStatus({ id, targetStatus }).unwrap()
+    } catch (err) {
+      setActionError(describeApiError(err, 'تغییر وضعیت انجام نشد.'))
+    }
+  }
 
   if (isLoading) return <Spinner />
   if (error) return <ErrorAlert error={error} />
@@ -85,6 +100,11 @@ export default function TaskDetailPage() {
   const isAssignee = (data.assignments ?? []).some((a) => a.isActive && a.userId === myId)
   const canWork = isApprover || isAssignee
   const assigneeProgress = data.assigneeProgress ?? []
+  const isOnHold = data.status === 6
+  const isFinal = [7, 8, 9].includes(data.status)
+  const canAct = canWork && !isOnHold && !isFinal
+  const returnInfo = data.returnInfo
+  const history = data.history ?? []
 
   return (
     <>
@@ -118,7 +138,7 @@ export default function TaskDetailPage() {
 
         <div className="row">
           <Badge map={TASK_STATUS} value={data.status} />
-          {canWork ? (
+          {canAct ? (
             <button type="button" className="btn btn-soft" onClick={() => setLogOpen(true)}>
               <SvgIcon path={ICONS.plus} />
               ثبت گزارش کارکرد
@@ -259,61 +279,130 @@ export default function TaskDetailPage() {
             </div>
           </div>
 
-          {canWork ? (
+          {actionError ? (
+            <div className="alert alert-error" style={{ marginBottom: 12 }}>
+              {actionError}
+            </div>
+          ) : null}
+
+          {isOnHold ? (
             <>
-              <div className="row" style={{ gap: 8 }}>
-                {NEXT_STATUS.filter((item) => canManage || ![8, 9].includes(item.value)).map((item) => (
-                  <button
-                    key={item.value}
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    disabled={statusState.isLoading}
-                    onClick={() => changeStatus({ id, targetStatus: item.value })}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-
-              <div
-                style={{
-                  marginTop: 16,
-                  paddingTop: 14,
-                  borderTop: '1px solid var(--outline-variant)',
-                }}
-              >
-                {isApprover ? (
-                  <button
-                    type="button"
-                    className="btn btn-soft btn-sm"
-                    style={{ width: '100%' }}
-                    onClick={() => setProgressOpen(true)}
-                  >
-                    <SvgIcon path={ICONS.progress} />
-                    ثبت درصد پیشرفت
-                  </button>
-                ) : null}
-
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  style={{ width: '100%', marginTop: isApprover ? 8 : 0 }}
-                  onClick={() => setReturnOpen(true)}
-                >
-                  <SvgIcon path={ICONS.close} />
-                  عودت به رده بالاتر
-                </button>
-
-                <div className="alert alert-info" style={{ marginTop: 12 }}>
-                  <SvgIcon path={ICONS.info} className="icon" />
-                  <span className="small">
-                    {isApprover
-                      ? 'درصد تکمیل وظیفه از میانگین آخرین درصد تأییدشدهٔ مسئولان محاسبه می‌شود و با ثبت مستقیم نیز قابل تعیین است.'
-                      : 'شما مسئول این وظیفه هستید. پیشرفت خود را با «ثبت گزارش کارکرد» اعلام کنید؛ پس از تأیید سرپرست یا رئیس اداره در درصد تکمیل وظیفه لحاظ می‌شود.'}
-                  </span>
+              <div className="alert alert-warning">
+                <SvgIcon path={ICONS.info} className="icon" />
+                <div className="small">
+                  <strong>این وظیفه به رده بالاتر عودت داده شده و در انتظار بررسی است.</strong>
+                  {returnInfo ? (
+                    <>
+                      <div style={{ marginTop: 6 }}>
+                        عودت‌دهنده: {returnInfo.performedByName || '—'} • تاریخ:{' '}
+                        {formatDate(returnInfo.createdAt)}
+                      </div>
+                      <div style={{ marginTop: 4 }}>دلیل عودت: {returnInfo.note || '—'}</div>
+                    </>
+                  ) : (
+                    <div style={{ marginTop: 6 }}>
+                      این وظیفه پیش از فعال شدن سوابق گردش کار متوقف شده است؛ برای ادامه آن را به جریان کار بازگردانید یا لغو کنید.
+                    </div>
+                  )}
                 </div>
               </div>
+
+              {isApprover ? (
+                <>
+                  <div className="row" style={{ gap: 8, marginTop: 12 }}>
+                    <button
+                      type="button"
+                      className="btn btn-soft btn-sm"
+                      onClick={() => setResumeOpen(true)}
+                    >
+                      <SvgIcon path={ICONS.check} />
+                      بازگشت به جریان کار
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      disabled={statusState.isLoading}
+                      onClick={() => applyStatus(9)}
+                    >
+                      <SvgIcon path={ICONS.close} />
+                      لغو وظیفه
+                    </button>
+                  </div>
+
+                  <div className="alert alert-info" style={{ marginTop: 12 }}>
+                    <SvgIcon path={ICONS.info} className="icon" />
+                    <span className="small">
+                      تا زمان تصمیم شما این وظیفه برای همهٔ مسئولان متوقف است و امکان ثبت گزارش یا تغییر وضعیت ندارند. در صورت نیاز، مسئولان را در بخش «مدیریت مسئولان» تغییر دهید و سپس وظیفه را به جریان کار بازگردانید.
+                    </span>
+                  </div>
+                </>
+              ) : (
+                <p className="small muted" style={{ marginTop: 12 }}>
+                  این وظیفه در انتظار تصمیم سرپرست یا رئیس اداره است؛ ثبت گزارش کارکرد و تغییر وضعیت تا بازگشت آن به جریان کار ممکن نیست.
+                </p>
+              )}
             </>
+          ) : canWork ? (
+            isFinal ? (
+              <p className="small muted">
+                این وظیفه در وضعیت نهایی قرار دارد و اقدام جدیدی روی آن ممکن نیست.
+              </p>
+            ) : (
+              <>
+                <div className="row" style={{ gap: 8 }}>
+                  {NEXT_STATUS.filter((item) => canManage || ![8, 9].includes(item.value)).map((item) => (
+                    <button
+                      key={item.value}
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      disabled={statusState.isLoading}
+                      onClick={() => applyStatus(item.value)}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div
+                  style={{
+                    marginTop: 16,
+                    paddingTop: 14,
+                    borderTop: '1px solid var(--outline-variant)',
+                  }}
+                >
+                  {isApprover ? (
+                    <button
+                      type="button"
+                      className="btn btn-soft btn-sm"
+                      style={{ width: '100%' }}
+                      onClick={() => setProgressOpen(true)}
+                    >
+                      <SvgIcon path={ICONS.progress} />
+                      ثبت درصد پیشرفت
+                    </button>
+                  ) : null}
+
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    style={{ width: '100%', marginTop: isApprover ? 8 : 0 }}
+                    onClick={() => setReturnOpen(true)}
+                  >
+                    <SvgIcon path={ICONS.close} />
+                    عودت به رده بالاتر
+                  </button>
+
+                  <div className="alert alert-info" style={{ marginTop: 12 }}>
+                    <SvgIcon path={ICONS.info} className="icon" />
+                    <span className="small">
+                      {isApprover
+                        ? 'درصد تکمیل وظیفه از میانگین آخرین درصد تأییدشدهٔ مسئولان محاسبه می‌شود و با ثبت مستقیم نیز قابل تعیین است.'
+                        : 'شما مسئول این وظیفه هستید. پیشرفت خود را با «ثبت گزارش کارکرد» اعلام کنید؛ پس از تأیید سرپرست یا رئیس اداره در درصد تکمیل وظیفه لحاظ می‌شود.'}
+                    </span>
+                  </div>
+                </div>
+              </>
+            )
           ) : (
             <p className="small muted">
               شما مسئول این وظیفه نیستید؛ امکان ثبت اقدام برای شما فعال نیست.
@@ -321,6 +410,8 @@ export default function TaskDetailPage() {
           )}
         </Card>
       </div>
+
+      {isOnHold && isApprover ? <AssigneeManagerCard task={data} /> : null}
 
       <Card>
         <div className="card-head">
@@ -382,6 +473,54 @@ export default function TaskDetailPage() {
             <p className="small muted" style={{ marginTop: 10 }}>
               هر مسئول فقط گزارش‌های کارکرد خودش را می‌بیند؛ سرپرست گروه، رئیس اداره و مدیر سامانه همهٔ گزارش‌ها را می‌بینند و تأیید می‌کنند.
             </p>
+          </div>
+        )}
+      </Card>
+
+      <Card>
+        <div className="card-head">
+          <div className="row" style={{ gap: 8 }}>
+            <span className="form-section-icon">
+              <SvgIcon path={ICONS.history} />
+            </span>
+            <h2>تاریخچه گردش وظیفه</h2>
+          </div>
+          {history.length ? <span className="chip chip-muted">{history.length} رویداد</span> : null}
+        </div>
+        {history.length === 0 ? (
+          <div className="empty">هنوز رویدادی برای این وظیفه ثبت نشده است.</div>
+        ) : (
+          <div className="table-wrap">
+            <table className="data">
+              <thead>
+                <tr>
+                  <th>تاریخ</th>
+                  <th>اقدام</th>
+                  <th>تغییر وضعیت</th>
+                  <th>انجام‌دهنده</th>
+                  <th>توضیح</th>
+                </tr>
+              </thead>
+              <tbody>
+                {history.map((item) => (
+                  <tr key={item.id}>
+                    <td>{formatDate(item.createdAt)}</td>
+                    <td>
+                      <Badge map={TASK_HISTORY_ACTION} value={item.action} />
+                    </td>
+                    <td>
+                      {item.fromStatus && item.toStatus && item.fromStatus !== item.toStatus
+                        ? `${statusText(item.fromStatus)} ← ${statusText(item.toStatus)}`
+                        : item.toStatus
+                          ? statusText(item.toStatus)
+                          : '—'}
+                    </td>
+                    <td>{item.performedByName || '—'}</td>
+                    <td className="wrap">{item.note || '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
       </Card>
@@ -463,15 +602,20 @@ export default function TaskDetailPage() {
 
       {progressOpen ? <ProgressModal id={id} initialValue={completionValue} onClose={() => setProgressOpen(false)} /> : null}
       {returnOpen ? <ReturnTaskModal id={id} onClose={() => setReturnOpen(false)} /> : null}
+      {resumeOpen ? <ResumeTaskModal id={id} onClose={() => setResumeOpen(false)} /> : null}
       {logOpen ? <WorkLogModal id={id} onClose={() => setLogOpen(false)} /> : null}
     </>
   )
 }
 
+function statusText(value) {
+  return TASK_STATUS[value]?.label ?? String(value)
+}
+
 function ReturnTaskModal({ id, onClose }) {
   const [reason, setReason] = useState('')
   const [message, setMessage] = useState('')
-  const [changeStatus, { isLoading }] = useChangeTaskStatusMutation()
+  const [returnTask, { isLoading }] = useReturnTaskToHigherMutation()
 
   const submit = async (event) => {
     event.preventDefault()
@@ -482,10 +626,10 @@ function ReturnTaskModal({ id, onClose }) {
       return
     }
     try {
-      await changeStatus({ id, targetStatus: 6, reason: trimmed }).unwrap() // OnHold
+      await returnTask({ id, reason: trimmed }).unwrap()
       onClose()
     } catch (err) {
-      setMessage(err?.data?.detail ?? 'عودت وظیفه انجام نشد.')
+      setMessage(describeApiError(err, 'عودت وظیفه انجام نشد.'))
     }
   }
 
@@ -506,7 +650,7 @@ function ReturnTaskModal({ id, onClose }) {
             <div>
               <h3>عودت وظیفه</h3>
               <p className="small muted">
-              وضعیت وظیفه به متوقف منتقل می‌شود تا سرپرست/مدیر بتواند بررسی و مجدداً ارجاع دهد.
+                وظیفه برای همهٔ مسئولان متوقف می‌شود و علت عودت برای سرپرست یا رئیس اداره ثبت می‌گردد تا تصمیم بگیرد آن را به جریان کار بازگرداند، مسئولان را تغییر دهد یا لغو کند.
               </p>
             </div>
           </div>
@@ -541,6 +685,182 @@ function ReturnTaskModal({ id, onClose }) {
         </div>
       </form>
     </Modal>
+  )
+}
+
+function ResumeTaskModal({ id, onClose }) {
+  const [note, setNote] = useState('')
+  const [message, setMessage] = useState('')
+  const [resumeTask, { isLoading }] = useResumeTaskMutation()
+
+  const submit = async (event) => {
+    event.preventDefault()
+    setMessage('')
+    try {
+      await resumeTask({ id, note: note.trim() }).unwrap()
+      onClose()
+    } catch (err) {
+      setMessage(describeApiError(err, 'بازگشت وظیفه به جریان کار انجام نشد.'))
+    }
+  }
+
+  return (
+    <Modal title="بازگشت به جریان کار" onClose={onClose}>
+      {message ? (
+        <div className="alert alert-error" style={{ marginBottom: 14 }}>
+          {message}
+        </div>
+      ) : null}
+
+      <form onSubmit={submit}>
+        <div className="form-section" style={{ marginBottom: 0 }}>
+          <div className="form-section-head">
+            <span className="form-section-icon">
+              <SvgIcon path={ICONS.check} />
+            </span>
+            <div>
+              <h3>بازگرداندن وظیفه به جریان کار</h3>
+              <p className="small muted">
+                وظیفه از وضعیت «عودت به رده بالاتر» خارج می‌شود و مسئولان فعال می‌توانند دوباره گزارش کارکرد ثبت کنند. درصد پیشرفت و گزارش‌های پیشین حفظ می‌شود.
+              </p>
+            </div>
+          </div>
+
+          <Field
+            label={
+              <>
+                <SvgIcon path={ICONS.notes} className="icon field-icon" />
+                <span>توضیح برای مسئولان (اختیاری)</span>
+              </>
+            }
+            style={{ marginBottom: 0 }}
+          >
+            <textarea
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+              placeholder="مثلاً: مشکل رفع شد؛ ادامه کار را از سر بگیرید…"
+            />
+          </Field>
+        </div>
+
+        <div className="modal-actions">
+          <button type="button" className="btn btn-ghost" onClick={onClose}>
+            <SvgIcon path={ICONS.close} />
+            انصراف
+          </button>
+          <button type="submit" className="btn" disabled={isLoading}>
+            <SvgIcon path={ICONS.check} />
+            {isLoading ? 'در حال ثبت…' : 'بازگشت به جریان کار'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
+function AssigneeManagerCard({ task }) {
+  const [selectedUserId, setSelectedUserId] = useState('')
+  const [message, setMessage] = useState('')
+  const users = useGetUsersQuery({ pageSize: 100, isActive: true })
+  const [assignTask, assignState] = useAssignTaskMutation()
+  const [removeAssignment, removeState] = useRemoveTaskAssignmentMutation()
+
+  const activeAssignments = (task.assignments ?? []).filter((assignment) => assignment.isActive)
+  const activeUserIds = new Set(activeAssignments.map((assignment) => assignment.userId))
+  const candidates = (users.data?.items ?? []).filter((user) => !activeUserIds.has(user.id))
+
+  const addAssignee = async () => {
+    setMessage('')
+    if (!selectedUserId) {
+      setMessage('ابتدا یک کاربر را انتخاب کنید.')
+      return
+    }
+    try {
+      await assignTask({ id: task.id, userIds: [selectedUserId], responsibilityType: 1 }).unwrap()
+      setSelectedUserId('')
+    } catch (err) {
+      setMessage(describeApiError(err, 'افزودن مسئول انجام نشد.'))
+    }
+  }
+
+  const removeAssignee = async (assignment) => {
+    setMessage('')
+    try {
+      await removeAssignment({ id: task.id, assignmentId: assignment.id }).unwrap()
+    } catch (err) {
+      setMessage(describeApiError(err, 'حذف مسئول انجام نشد.'))
+    }
+  }
+
+  const busy = assignState.isLoading || removeState.isLoading
+
+  return (
+    <Card>
+      <div className="card-head">
+        <div className="row" style={{ gap: 8 }}>
+          <span className="form-section-icon">
+            <SvgIcon path={ICONS.team} />
+          </span>
+          <h2>مدیریت مسئولان پس از عودت</h2>
+        </div>
+        <span className="chip chip-muted">{activeAssignments.length} مسئول فعال</span>
+      </div>
+
+      {message ? (
+        <div className="alert alert-error" style={{ marginBottom: 12 }}>
+          {message}
+        </div>
+      ) : null}
+
+      {activeAssignments.length === 0 ? (
+        <p className="small muted" style={{ marginBottom: 12 }}>
+          هیچ مسئول فعالی وجود ندارد. پیش از بازگشت به جریان کار، حداقل یک مسئول اضافه کنید.
+        </p>
+      ) : (
+        <div className="row" style={{ gap: 8, marginBottom: 14 }}>
+          {activeAssignments.map((assignment) => (
+            <span className="chip chip-muted" key={assignment.id}>
+              <span>{assignment.userFullName}</span>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                style={{ padding: '2px 6px', minHeight: 0 }}
+                disabled={busy}
+                onClick={() => removeAssignee(assignment)}
+                title="حذف مسئول"
+              >
+                <SvgIcon path={ICONS.close} />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+
+      <div className="row" style={{ gap: 8 }}>
+        <select
+          aria-label="انتخاب مسئول جدید"
+          value={selectedUserId}
+          onChange={(event) => setSelectedUserId(event.target.value)}
+          style={{ flex: 1 }}
+          disabled={busy}
+        >
+          <option value="">انتخاب کاربر برای افزودن…</option>
+          {candidates.map((user) => (
+            <option key={user.id} value={user.id}>
+              {user.fullName}
+            </option>
+          ))}
+        </select>
+        <button type="button" className="btn btn-soft btn-sm" disabled={busy} onClick={addAssignee}>
+          <SvgIcon path={ICONS.plus} />
+          افزودن مسئول
+        </button>
+      </div>
+
+      <p className="small muted" style={{ marginTop: 10 }}>
+        تغییر مسئولان روی درصد و گزارش‌های ثبت‌شده اثر ندارد. پس از اتمام تغییرات، وظیفه را به جریان کار بازگردانید.
+      </p>
+    </Card>
   )
 }
 

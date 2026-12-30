@@ -18,7 +18,7 @@ export const TASK_STATUS = {
   3: { label: 'پذیرفته‌شده', tone: 'info' },
   4: { label: 'در حال انجام', tone: 'primary' },
   5: { label: 'مسدود', tone: 'danger' },
-  6: { label: 'متوقف', tone: 'warning' },
+  6: { label: 'عودت به رده بالاتر', tone: 'warning' },
   7: { label: 'تکمیل‌شده', tone: 'success' },
   8: { label: 'تأیید نهایی', tone: 'success' },
   9: { label: 'لغو‌شده', tone: 'muted' },
@@ -57,6 +57,15 @@ export const HISTORY_ACTION = {
   17: 'ثبت عملکرد',
   18: 'تأیید عملکرد',
   19: 'رد عملکرد',
+}
+
+export const TASK_HISTORY_ACTION = {
+  1: { label: 'تغییر وضعیت', tone: 'info' },
+  2: { label: 'عودت به رده بالاتر', tone: 'warning' },
+  3: { label: 'بازگشت به جریان کار', tone: 'success' },
+  4: { label: 'افزودن مسئول', tone: 'info' },
+  5: { label: 'حذف مسئول', tone: 'muted' },
+  6: { label: 'ارجاع مجدد', tone: 'info' },
 }
 
 export const RESPONSIBILITY_TYPE = {

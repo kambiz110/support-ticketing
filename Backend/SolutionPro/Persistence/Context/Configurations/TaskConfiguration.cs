@@ -38,6 +38,24 @@ public class WorkTaskConfiguration : IEntityTypeConfiguration<WorkTask>
             .WithOne(w => w.WorkTask)
             .HasForeignKey(w => w.WorkTaskId)
             .OnDelete(DeleteBehavior.Cascade);
+
+        builder.HasMany(t => t.History)
+            .WithOne(h => h.WorkTask)
+            .HasForeignKey(h => h.WorkTaskId)
+            .OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+public class TaskHistoryConfiguration : IEntityTypeConfiguration<TaskHistory>
+{
+    public void Configure(EntityTypeBuilder<TaskHistory> builder)
+    {
+        builder.ToTable("TaskHistories");
+        builder.Property(h => h.Action).HasConversion<int>();
+        builder.Property(h => h.FromStatus).HasConversion<int?>();
+        builder.Property(h => h.ToStatus).HasConversion<int?>();
+        builder.Property(h => h.Note).HasMaxLength(2000);
+        builder.HasIndex(h => new { h.WorkTaskId, h.CreatedAt });
     }
 }
 

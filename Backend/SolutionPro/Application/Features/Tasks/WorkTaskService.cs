@@ -5,6 +5,7 @@ using SolutionPro.Application.Common.Interfaces;
 using SolutionPro.Application.Common.Models;
 using SolutionPro.Domain.Common;
 using SolutionPro.Domain.Enums;
+using SolutionPro.Domain.Requests;
 using SolutionPro.Domain.Tasks;
 using SolutionPro.Domain.WorkLogs;
 
@@ -183,8 +184,18 @@ public class WorkTaskService : IWorkTaskService
             .Where(w => w.WorkTaskId == id && w.ApprovalStatus == WorkLogApprovalStatus.Pending)
             .SumAsync(w => (decimal?)w.HoursSpent, cancellationToken) ?? 0m;
 
+        var history = await _db.TaskHistories
+            .AsNoTracking()
+            .Where(h => h.WorkTaskId == id)
+            .OrderByDescending(h => h.CreatedAt)
+            .ToListAsync(cancellationToken);
+
         var users = await _users.GetByIdsAsync(
-            task.Assignments.Select(a => a.UserId).Append(task.CreatedByUserId).Distinct().ToList(),
+            task.Assignments.Select(a => a.UserId)
+                .Append(task.CreatedByUserId)
+                .Concat(history.Select(h => h.PerformedByUserId))
+                .Distinct()
+                .ToList(),
             cancellationToken);
 
         var teamName = task.TeamId.HasValue
@@ -199,6 +210,22 @@ public class WorkTaskService : IWorkTaskService
         var today = _timeProvider.GetUtcNow().UtcDateTime.Date;
 
         var assigneeProgress = await BuildAssigneeProgressAsync(task.Assignments, users, id, cancellationToken);
+
+        var historyDtos = history.Select(h => new TaskHistoryDto
+        {
+            Id = h.Id,
+            Action = h.Action,
+            FromStatus = h.FromStatus,
+            ToStatus = h.ToStatus,
+            PerformedByUserId = h.PerformedByUserId,
+            PerformedByName = users.TryGetValue(h.PerformedByUserId, out var performer) ? performer.FullName : string.Empty,
+            Note = h.Note,
+            CreatedAt = h.CreatedAt
+        }).ToList();
+
+        var returnInfo = task.Status == WorkTaskStatus.OnHold
+            ? historyDtos.FirstOrDefault(h => h.Action == TaskHistoryAction.ReturnedToHigher)
+            : null;
 
         return new WorkTaskDetailDto
         {
@@ -238,6 +265,8 @@ public class WorkTaskService : IWorkTaskService
                 AssignedAt = a.AssignedAt
             }).ToList(),
             AssigneeProgress = assigneeProgress,
+            ReturnInfo = returnInfo,
+            History = historyDtos,
             SubTaskIds = await _db.WorkTasks.AsNoTracking()
                 .Where(t => t.ParentTaskId == task.Id)
                 .Select(t => t.Id)
@@ -429,9 +458,27 @@ public class WorkTaskService : IWorkTaskService
         await EnsureAssigneesExistAsync(request.UserIds, cancellationToken);
 
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        foreach (var userId in request.UserIds.Distinct())
+        var distinctUserIds = request.UserIds.Distinct().ToList();
+        foreach (var userId in distinctUserIds)
         {
             task.AssignUser(userId, CurrentUserId, request.ResponsibilityType, now);
+        }
+
+        var assignedUsers = await _users.GetByIdsAsync(distinctUserIds, cancellationToken);
+        foreach (var userId in distinctUserIds)
+        {
+            _db.TaskHistories.Add(new TaskHistory
+            {
+                WorkTaskId = task.Id,
+                Action = TaskHistoryAction.AssignmentAdded,
+                FromStatus = task.Status,
+                ToStatus = task.Status,
+                PerformedByUserId = CurrentUserId,
+                Note = assignedUsers.TryGetValue(userId, out var assigned)
+                    ? $"افزودن مسئول: {assigned.FullName}"
+                    : "افزودن مسئول جدید",
+                CreatedAt = now
+            });
         }
 
         await _db.SaveChangesAsync(cancellationToken);
@@ -455,7 +502,30 @@ public class WorkTaskService : IWorkTaskService
             ?? throw new NotFoundException("وظیفه", id);
 
         await EnsureCanViewAsync(task, cancellationToken);
+        var removed = task.Assignments.FirstOrDefault(a => a.Id == assignmentId);
         task.RemoveAssignment(assignmentId);
+
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        string note = "حذف تخصیص مسئول";
+        if (removed is not null)
+        {
+            var removedUsers = await _users.GetByIdsAsync(new[] { removed.UserId }, cancellationToken);
+            if (removedUsers.TryGetValue(removed.UserId, out var removedSummary))
+            {
+                note = $"حذف تخصیص: {removedSummary.FullName}";
+            }
+        }
+
+        _db.TaskHistories.Add(new TaskHistory
+        {
+            WorkTaskId = task.Id,
+            Action = TaskHistoryAction.AssignmentRemoved,
+            FromStatus = task.Status,
+            ToStatus = task.Status,
+            PerformedByUserId = CurrentUserId,
+            Note = note,
+            CreatedAt = now
+        });
         await _db.SaveChangesAsync(cancellationToken);
 
         // Deactivating the last in-scope assignment may remove the task from the supervisor's list,
@@ -468,6 +538,16 @@ public class WorkTaskService : IWorkTaskService
         ChangeWorkTaskStatusRequest request,
         CancellationToken cancellationToken)
     {
+        // OnHold always means "returned to a higher level": route it through the full workflow so
+        // the reason and the actor are recorded and the linked request stays in step.
+        if (request.TargetStatus == WorkTaskStatus.OnHold)
+        {
+            return await ReturnToHigherLevelAsync(
+                id,
+                new ReturnTaskRequest { Reason = request.Reason ?? string.Empty },
+                cancellationToken);
+        }
+
         var task = await _db.WorkTasks
             .Include(t => t.Assignments)
             .FirstOrDefaultAsync(t => t.Id == id, cancellationToken)
@@ -478,7 +558,8 @@ public class WorkTaskService : IWorkTaskService
             await EnsureCanViewAsync(task, cancellationToken);
         }
 
-        // Experts may move their own tasks forward; only managers may verify or cancel.
+        // Experts may move their own tasks forward; only managers may verify or cancel. A task that
+        // is waiting for higher-level review is frozen for assignees until the reviewer decides.
         var isAssignedWorker = task.Assignments.Any(a => a.IsActive && a.UserId == CurrentUserId);
         var managerOnlyTarget = request.TargetStatus is WorkTaskStatus.Verified or WorkTaskStatus.Cancelled;
 
@@ -487,16 +568,137 @@ public class WorkTaskService : IWorkTaskService
             throw new ForbiddenAccessException("تغییر وضعیت این وظیفه مجاز نیست.");
         }
 
-        // OnHold is used for "return to higher level"; it must never be an unexplained status change.
-        if (request.TargetStatus == WorkTaskStatus.OnHold && string.IsNullOrWhiteSpace(request.Reason))
+        if (!CanManage && task.Status == WorkTaskStatus.OnHold)
+        {
+            throw new ForbiddenAccessException(
+                "این وظیفه در انتظار بررسی سرپرست یا مدیر است؛ تا بازگشت به جریان کار امکان تغییر وضعیت ندارید.");
+        }
+
+        task.ChangeStatus(request.TargetStatus, CurrentUserId, _timeProvider.GetUtcNow().UtcDateTime, request.Reason);
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return await GetByIdAsync(task.Id, cancellationToken);
+    }
+
+    public async Task<WorkTaskDetailDto> ReturnToHigherLevelAsync(
+        Guid id,
+        ReturnTaskRequest request,
+        CancellationToken cancellationToken)
+    {
+        var reason = request.Reason?.Trim() ?? string.Empty;
+        if (reason.Length == 0)
         {
             throw new DomainException("ثبت دلیل برای عودت به رده بالاتر الزامی است.");
         }
 
-        task.ChangeStatus(request.TargetStatus);
+        if (reason.Length > 2000)
+        {
+            throw new DomainException("توضیح عودت نمی‌تواند بیش از ۲۰۰۰ نویسه باشد.");
+        }
+
+        var task = await _db.WorkTasks
+            .Include(t => t.Assignments)
+            .Include(t => t.History)
+            .FirstOrDefaultAsync(t => t.Id == id, cancellationToken)
+            ?? throw new NotFoundException("وظیفه", id);
+
+        await EnsureCanViewAsync(task, cancellationToken);
+
+        // Any active assignee may send the shared task back; a manager or supervisor may do it too.
+        var isActiveAssignee = task.Assignments.Any(a => a.IsActive && a.UserId == CurrentUserId);
+        if (!CanManage && !isActiveAssignee)
+        {
+            throw new ForbiddenAccessException(
+                "عودت وظیفه به رده بالاتر تنها برای مسئولان وظیفه یا مدیر/سرپرست مجاز است.");
+        }
+
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        task.ReturnToHigherLevel(CurrentUserId, reason, now);
+        await HoldLinkedRequestAsync(task, reason, now, cancellationToken);
         await _db.SaveChangesAsync(cancellationToken);
 
         return await GetByIdAsync(task.Id, cancellationToken);
+    }
+
+    public async Task<WorkTaskDetailDto> ResumeAsync(
+        Guid id,
+        ResumeTaskRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!CanManage)
+        {
+            throw new ForbiddenAccessException("بازگرداندن وظیفه به جریان کار تنها برای مدیر یا سرپرست مجاز است.");
+        }
+
+        var task = await _db.WorkTasks
+            .Include(t => t.Assignments)
+            .Include(t => t.History)
+            .FirstOrDefaultAsync(t => t.Id == id, cancellationToken)
+            ?? throw new NotFoundException("وظیفه", id);
+
+        await EnsureCanViewAsync(task, cancellationToken);
+
+        if (!task.Assignments.Any(a => a.IsActive))
+        {
+            throw new DomainException("پیش از بازگرداندن وظیفه به جریان کار، حداقل یک مسئول فعال تعیین کنید.");
+        }
+
+        var note = request.Note?.Trim();
+        if (note is { Length: > 2000 })
+        {
+            throw new DomainException("توضیح بازگشت به جریان کار نمی‌تواند بیش از ۲۰۰۰ نویسه باشد.");
+        }
+
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        task.ResumeFromHold(CurrentUserId, note, now);
+        await ResumeLinkedRequestAsync(task, note, now, cancellationToken);
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return await GetByIdAsync(task.Id, cancellationToken);
+    }
+
+    /// <summary>Keeps a request-derived task in step when its request is returned to a higher level.</summary>
+    private async Task HoldLinkedRequestAsync(WorkTask task, string reason, DateTime now, CancellationToken cancellationToken)
+    {
+        if (!task.RelatedRequestId.HasValue)
+        {
+            return;
+        }
+
+        var request = await _db.ServiceRequests
+            .Include(r => r.History)
+            .FirstOrDefaultAsync(r => r.Id == task.RelatedRequestId.Value, cancellationToken);
+        if (request is null)
+        {
+            return;
+        }
+
+        if (ServiceRequest.GetAllowedTargets(request.Status).Contains(ServiceRequestStatus.OnHold))
+        {
+            request.TransitionTo(ServiceRequestStatus.OnHold, CurrentUserId, now, $"عودت وظیفه به رده بالاتر: {reason}");
+        }
+    }
+
+    /// <summary>Keeps a request-derived task in step when its request resumes from a higher-level review.</summary>
+    private async Task ResumeLinkedRequestAsync(WorkTask task, string? note, DateTime now, CancellationToken cancellationToken)
+    {
+        if (!task.RelatedRequestId.HasValue)
+        {
+            return;
+        }
+
+        var request = await _db.ServiceRequests
+            .Include(r => r.History)
+            .FirstOrDefaultAsync(r => r.Id == task.RelatedRequestId.Value, cancellationToken);
+        if (request is null || request.Status != ServiceRequestStatus.OnHold)
+        {
+            return;
+        }
+
+        var historyNote = string.IsNullOrWhiteSpace(note)
+            ? "بازگشت وظیفه به جریان کار"
+            : $"بازگشت وظیفه به جریان کار: {note}";
+        request.TransitionTo(ServiceRequestStatus.InProgress, CurrentUserId, now, historyNote);
     }
 
     public async Task<WorkTaskDetailDto> SetProgressAsync(
@@ -517,6 +719,11 @@ public class WorkTaskService : IWorkTaskService
             ?? throw new NotFoundException("وظیفه", id);
 
         await EnsureCanViewAsync(task, cancellationToken);
+
+        if (task.Status == WorkTaskStatus.OnHold)
+        {
+            throw new DomainException("وظیفه در انتظار بررسی سرپرست یا مدیر است؛ ابتدا آن را به جریان کار بازگردانید.");
+        }
 
         task.SetCompletionPercentage(request.Percentage);
         await _db.SaveChangesAsync(cancellationToken);

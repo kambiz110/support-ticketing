@@ -66,6 +66,21 @@ public class TasksController : ControllerBase
         CancellationToken cancellationToken) =>
         Ok(await _tasks.ChangeStatusAsync(id, request, cancellationToken));
 
+    [HttpPost("{id:guid}/return-higher")]
+    public async Task<ActionResult<WorkTaskDetailDto>> ReturnToHigherLevel(
+        Guid id,
+        ReturnTaskRequest request,
+        CancellationToken cancellationToken) =>
+        Ok(await _tasks.ReturnToHigherLevelAsync(id, request, cancellationToken));
+
+    [HttpPost("{id:guid}/resume")]
+    [Authorize(Roles = AppRoles.SupervisorRoles)]
+    public async Task<ActionResult<WorkTaskDetailDto>> Resume(
+        Guid id,
+        ResumeTaskRequest request,
+        CancellationToken cancellationToken) =>
+        Ok(await _tasks.ResumeAsync(id, request, cancellationToken));
+
     [HttpPost("{id:guid}/progress")]
     public async Task<ActionResult<WorkTaskDetailDto>> SetProgress(
         Guid id,
