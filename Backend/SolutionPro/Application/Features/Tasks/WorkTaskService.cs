@@ -553,6 +553,13 @@ public class WorkTaskService : IWorkTaskService
             .FirstOrDefaultAsync(t => t.Id == id, cancellationToken)
             ?? throw new NotFoundException("وظیفه", id);
 
+        // Leaving OnHold is a review decision: route it through resume so the active-assignee check
+        // and the linked request stay in step, whichever endpoint the client calls.
+        if (task.Status == WorkTaskStatus.OnHold && request.TargetStatus == WorkTaskStatus.InProgress)
+        {
+            return await ResumeAsync(id, new ResumeTaskRequest { Note = request.Reason }, cancellationToken);
+        }
+
         if (CanManage)
         {
             await EnsureCanViewAsync(task, cancellationToken);

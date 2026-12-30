@@ -276,8 +276,27 @@ public class WorkTask : AuditableEntity
 
     public void RemoveAssignment(Guid taskAssignmentId)
     {
+        if (Status is WorkTaskStatus.Completed or WorkTaskStatus.Verified or WorkTaskStatus.Cancelled)
+        {
+            throw new DomainException("وظیفه در وضعیت نهایی قابل تغییر تخصیص نیست.");
+        }
+
         var assignment = Assignments.SingleOrDefault(a => a.Id == taskAssignmentId)
             ?? throw new DomainException("تخصیص مورد نظر یافت نشد.");
+
+        if (!assignment.IsActive)
+        {
+            throw new DomainException("این تخصیص از قبل غیرفعال شده است.");
+        }
+
+        // An active task must always keep one responsible person; a task paused for higher-level
+        // review may be cleared so the manager can replace its assignees before resuming it.
+        if (Status is not (WorkTaskStatus.OnHold or WorkTaskStatus.Draft) &&
+            Assignments.Count(a => a.IsActive) <= 1)
+        {
+            throw new DomainException(
+                "حداقل یک مسئول فعال باید باقی بماند؛ ابتدا مسئول جدید را اضافه کنید.");
+        }
 
         assignment.IsActive = false;
     }
