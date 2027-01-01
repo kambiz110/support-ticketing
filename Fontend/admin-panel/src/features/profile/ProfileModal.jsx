@@ -54,7 +54,9 @@ export default function ProfileModal({ onClose }) {
       <div className="profile" style={{ marginBottom: 18 }}>
         <span className="avatar avatar-lg" aria-hidden="true">{initialsOf(profile.fullName)}</span>
         <div className="profile-meta">
-          <div className="profile-name">{profile.fullName ?? 'کاربر سامانه'}</div>
+          <div className="profile-name">
+            {profile.rank ? `${profile.rank} ` : ''}{profile.fullName ?? 'کاربر سامانه'}
+          </div>
           <div className="small muted" dir="ltr">@{profile.userName ?? '—'}</div>
           <div className="profile-chips">
             <span className={`badge badge-${profile.isActive === false ? 'warning' : 'success'}`}>
@@ -101,14 +103,6 @@ export default function ProfileModal({ onClose }) {
             <Spinner />
           ) : (
             <div className="detail-grid">
-              <div className="detail-item">
-                <span className="detail-label"><Icon name="user" size={15} />نام کاربری</span>
-                <span className="detail-value" dir="ltr">{profile.userName ?? '—'}</span>
-              </div>
-              <div className="detail-item">
-                <span className="detail-label"><Icon name="mail" size={15} />نشانی ایمیل</span>
-                <span className="detail-value" dir="ltr">{profile.email ?? '—'}</span>
-              </div>
               <div className="detail-item">
                 <span className="detail-label"><Icon name="building" size={15} />واحد سازمانی</span>
                 <span className="detail-value">{profile.organizationalUnitName ?? 'بدون واحد'}</span>
