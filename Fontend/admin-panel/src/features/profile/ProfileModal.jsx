@@ -29,8 +29,9 @@ export default function ProfileModal({ onClose }) {
   })
   const { data: teams, isLoading: teamsLoading } = useGetTeamsQuery(false, { skip: !isStaff })
 
-  // /auth/me is fresher than the session snapshot, so it wins when both have a field.
-  const profile = { ...sessionUser, ...(me ?? {}) }
+  // /auth/me is the single source for personal info. The session snapshot has no rank,
+  // so mixing it in would show the name first and the rank later.
+  const profile = me ?? sessionUser ?? {}
   const profileRoles = profile.roles ?? roles
   const skills = userSkills ?? []
   const myTeams = (teams ?? [])
@@ -51,30 +52,36 @@ export default function ProfileModal({ onClose }) {
       size="lg"
       onClose={onClose}
     >
-      <div className="profile" style={{ marginBottom: 18 }}>
-        <span className="avatar avatar-lg" aria-hidden="true">{initialsOf(profile.fullName)}</span>
-        <div className="profile-meta">
-          <div className="profile-name">
-            {profile.rank ? `${profile.rank} ` : ''}{profile.fullName ?? 'کاربر سامانه'}
-          </div>
-          <div className="small muted" dir="ltr">@{profile.userName ?? '—'}</div>
-          <div className="profile-chips">
-            <span className={`badge badge-${profile.isActive === false ? 'warning' : 'success'}`}>
-              {profile.isActive === false ? 'غیرفعال' : 'فعال'}
-            </span>
-            {profileRoles.length === 0 ? (
-              <span className="chip chip-muted"><Icon name="shield" size={15} />بدون نقش</span>
-            ) : (
-              profileRoles.map((role) => (
-                <span key={role} className="chip chip-tertiary">
-                  <Icon name="shield" size={15} />
-                  {ROLE_LABELS[role] ?? role}
-                </span>
-              ))
-            )}
+      {isLoading ? (
+        <div className="profile" style={{ marginBottom: 18 }}>
+          <Spinner />
+        </div>
+      ) : (
+        <div className="profile" style={{ marginBottom: 18 }}>
+          <span className="avatar avatar-lg" aria-hidden="true">{initialsOf(profile.fullName)}</span>
+          <div className="profile-meta">
+            <div className="profile-name">
+              {profile.rank ? `${profile.rank} ` : ''}{profile.fullName ?? 'کاربر سامانه'}
+            </div>
+            <div className="small muted" dir="ltr">@{profile.userName ?? '—'}</div>
+            <div className="profile-chips">
+              <span className={`badge badge-${profile.isActive === false ? 'warning' : 'success'}`}>
+                {profile.isActive === false ? 'غیرفعال' : 'فعال'}
+              </span>
+              {profileRoles.length === 0 ? (
+                <span className="chip chip-muted"><Icon name="shield" size={15} />بدون نقش</span>
+              ) : (
+                profileRoles.map((role) => (
+                  <span key={role} className="chip chip-tertiary">
+                    <Icon name="shield" size={15} />
+                    {ROLE_LABELS[role] ?? role}
+                  </span>
+                ))
+              )}
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       <div className="tabs" role="tablist" aria-label="بخش‌های پروفایل">
         <button

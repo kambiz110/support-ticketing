@@ -70,7 +70,8 @@ public enum HistoryAction
     StatusChanged = 16,
     WorkLogged = 17,
     WorkLogApproved = 18,
-    WorkLogRejected = 19
+    WorkLogRejected = 19,
+    VisitDateChanged = 20
 }
 
 public enum TaskHistoryAction

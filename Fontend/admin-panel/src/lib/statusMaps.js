@@ -57,6 +57,7 @@ export const HISTORY_ACTION = {
   17: 'ثبت عملکرد',
   18: 'تأیید عملکرد',
   19: 'رد عملکرد',
+  20: 'ثبت تاریخ حضور',
 }
 
 export const TASK_HISTORY_ACTION = {

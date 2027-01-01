@@ -334,7 +334,12 @@ public class ServiceRequestService : IServiceRequestService
         }
 
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        entity.VisitDate = request.VisitDate;
+        // The manager may leave the visit date empty; a blank referral keeps an existing date
+        // and lets the team leader or the assigned expert set it later.
+        if (request.VisitDate.HasValue)
+        {
+            entity.VisitDate = request.VisitDate.Value.Date;
+        }
         entity.Assign(
             CurrentUserId,
             request.AssignedToUserId,
@@ -342,6 +347,7 @@ public class ServiceRequestService : IServiceRequestService
             request.DueAt,
             request.EstimatedHours,
             request.Note,
+            request.IsMandatoryAcceptance,
             now);
 
         if (entity.Status is ServiceRequestStatus.Submitted or ServiceRequestStatus.UnderReview)
@@ -404,6 +410,37 @@ public class ServiceRequestService : IServiceRequestService
         return await GetByIdAsync(entity.Id, cancellationToken);
     }
 
+    public async Task<ServiceRequestDetailDto> SetVisitDateAsync(
+        Guid id,
+        SetServiceRequestVisitDateRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!request.VisitDate.HasValue)
+        {
+            throw new DomainException("تاریخ حضور درخواست‌دهنده الزامی است.");
+        }
+
+        var entity = await _db.ServiceRequests
+            .Include(r => r.Assignments)
+            .Include(r => r.History)
+            .FirstOrDefaultAsync(r => r.Id == id, cancellationToken)
+            ?? throw new NotFoundException("درخواست خدمت", id);
+
+        await EnsureCanViewAsync(entity, cancellationToken);
+
+        if (!IsStaff || (!IsReviewer && !await CanReferAsync(entity, cancellationToken) &&
+                         !await IsCurrentAssignmentWorkerAsync(entity, cancellationToken)))
+        {
+            throw new ForbiddenAccessException("ثبت تاریخ حضور تنها برای سرگروه یا کارشناس مسئول مجاز است.");
+        }
+
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        entity.SetVisitDate(request.VisitDate.Value, CurrentUserId, now);
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return await GetByIdAsync(entity.Id, cancellationToken);
+    }
+
     public async Task<ServiceRequestDetailDto> ChangeStatusAsync(
         Guid id,
         ChangeServiceRequestStatusRequest request,
@@ -445,6 +482,13 @@ public class ServiceRequestService : IServiceRequestService
 
         var current = entity.Assignments.FirstOrDefault(a => a.IsCurrent)
             ?? throw new DomainException("ارجاع جاری برای این درخواست یافت نشد.");
+
+        // A referral marked with mandatory acceptance cannot be sent back by its assignee; only a
+        // manager or the system administrator may still return it.
+        if (!IsReviewer && HasMandatoryAcceptance(entity))
+        {
+            throw new ForbiddenAccessException("این ارجاع با پذیرش اجباری ثبت شده است؛ عودت آن برای شما مجاز نیست.");
+        }
 
         // Only the current direct assignee, a supervisor in the assigned team, or a manager can return
         // the request. Membership in the team alone must not grant an expert action on team work.
@@ -632,6 +676,14 @@ public class ServiceRequestService : IServiceRequestService
         var allowedTargets = await ComputeAllowedTargetsAsync(request, cancellationToken);
         var canApproveWork = CanApproveWork;
 
+        // A manager may leave the visit date empty on referral; the team leader or the assigned
+        // expert sets it afterwards.
+        var canSetVisitDate = IsStaff &&
+                              (IsReviewer || canRefer ||
+                               await IsCurrentAssignmentWorkerAsync(request, cancellationToken)) &&
+                              request.Status is not (ServiceRequestStatus.Closed or
+                                  ServiceRequestStatus.Rejected or ServiceRequestStatus.Resolved);
+
         // Performance is logged on the task created by the referral, so a request without one has
         // nothing to log against; a request on hold has its task paused, so logging is closed too.
         var canLogWork = IsStaff &&
@@ -701,7 +753,9 @@ public class ServiceRequestService : IServiceRequestService
             // returned again until someone resumes or reassigns it.
             CanReturnToHigher = (canApproveWork || isAssignmentMember) &&
                                 current is not null &&
+                                !(!IsReviewer && HasMandatoryAcceptance(request)) &&
                                 request.Status is ServiceRequestStatus.Assigned or ServiceRequestStatus.InProgress,
+            CanSetVisitDate = canSetVisitDate,
             AllowedTargetStatuses = allowedTargets,
             Assignments = request.Assignments
                 .OrderByDescending(a => a.AssignedAt)
@@ -718,7 +772,8 @@ public class ServiceRequestService : IServiceRequestService
                     Note = a.Note,
                     AcceptedAt = a.AcceptedAt,
                     CompletedAt = a.CompletedAt,
-                    IsCurrent = a.IsCurrent
+                    IsCurrent = a.IsCurrent,
+                    IsMandatoryAcceptance = a.IsMandatoryAcceptance
                 }).ToList(),
             Comments = comments,
             History = request.History
@@ -806,6 +861,29 @@ public class ServiceRequestService : IServiceRequestService
             cancellationToken);
     }
 
+    private async Task<bool> IsCurrentAssignmentWorkerAsync(ServiceRequest request, CancellationToken cancellationToken)
+    {
+        var current = request.Assignments.FirstOrDefault(a => a.IsCurrent);
+        if (current is null)
+        {
+            return false;
+        }
+
+        if (current.AssignedToUserId.HasValue)
+        {
+            return current.AssignedToUserId == CurrentUserId;
+        }
+
+        if (current.AssignedToTeamId is null)
+        {
+            return false;
+        }
+
+        return await _db.TeamMembers.AnyAsync(
+            m => m.TeamId == current.AssignedToTeamId.Value && m.UserId == CurrentUserId && m.IsActive,
+            cancellationToken);
+    }
+
     private async Task EnsureCanChangeStatusAsync(
         ServiceRequest request,
         ServiceRequestStatus target,
@@ -820,6 +898,12 @@ public class ServiceRequestService : IServiceRequestService
         if (target == ServiceRequestStatus.Rejected)
         {
             throw new ForbiddenAccessException("رد درخواست تنها برای رئیس اداره یا مدیر سامانه مجاز است.");
+        }
+
+        // Mandatory acceptance forbids the assignee from pausing the request as a way of sending it back.
+        if (target == ServiceRequestStatus.OnHold && HasMandatoryAcceptance(request))
+        {
+            throw new ForbiddenAccessException("این ارجاع با پذیرش اجباری ثبت شده است؛ توقف یا عودت آن برای شما مجاز نیست.");
         }
 
         if (IsSupervisor)
@@ -859,6 +943,12 @@ public class ServiceRequestService : IServiceRequestService
             return allowed;
         }
 
+        // A referral with mandatory acceptance cannot be paused by its assignee as a way of sending it back.
+        if (HasMandatoryAcceptance(request))
+        {
+            allowed = allowed.Where(target => target != ServiceRequestStatus.OnHold).ToList();
+        }
+
         if (IsSupervisor)
         {
             return allowed.Where(target => target != ServiceRequestStatus.Rejected).ToList();
@@ -882,6 +972,9 @@ public class ServiceRequestService : IServiceRequestService
         return allowed.Where(workerTargets.Contains).ToList();
     }
 
+    private static bool HasMandatoryAcceptance(ServiceRequest request) =>
+        request.Assignments.FirstOrDefault(a => a.IsCurrent)?.IsMandatoryAcceptance == true;
+
     private async Task SyncTasksOnStatusAsync(
         ServiceRequest request,
         string? reason,
@@ -901,7 +994,7 @@ public class ServiceRequestService : IServiceRequestService
                     task.CompleteByRequest();
                     break;
                 case ServiceRequestStatus.Reopened:
-                    task.ReopenByRequest();
+                    task.ReopenByRequest(CurrentUserId, now);
                     break;
                 case ServiceRequestStatus.InProgress:
                     task.StartByRequest();

@@ -219,12 +219,26 @@ public class WorkTask : AuditableEntity
         }
     }
 
-    public void ReopenByRequest()
+    public void ReopenByRequest(Guid performedByUserId, DateTime now)
     {
-        if (Status == WorkTaskStatus.Completed)
+        // A verified task can also belong to a reopened request; both closed states return to work.
+        if (Status is not (WorkTaskStatus.Completed or WorkTaskStatus.Verified))
         {
-            Status = WorkTaskStatus.InProgress;
+            return;
         }
+
+        var previous = Status;
+        Status = WorkTaskStatus.InProgress;
+        History.Add(new TaskHistory
+        {
+            WorkTaskId = Id,
+            Action = TaskHistoryAction.StatusChanged,
+            FromStatus = previous,
+            ToStatus = WorkTaskStatus.InProgress,
+            PerformedByUserId = performedByUserId,
+            Note = "بازگشایی درخواست مرتبط",
+            CreatedAt = now
+        });
     }
 
     /// <summary>

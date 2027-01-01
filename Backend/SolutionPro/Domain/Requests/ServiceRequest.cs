@@ -177,6 +177,7 @@ public class ServiceRequest : AuditableEntity
         DateTime? dueAt,
         decimal estimatedHours,
         string? note,
+        bool isMandatoryAcceptance,
         DateTime now)
     {
         if (assignedToUserId is null && assignedToTeamId is null)
@@ -214,7 +215,8 @@ public class ServiceRequest : AuditableEntity
             EstimatedHours = estimatedHours,
             DueAt = dueAt,
             Note = note,
-            IsCurrent = true
+            IsCurrent = true,
+            IsMandatoryAcceptance = isMandatoryAcceptance
         };
 
         Assignments.Add(assignment);
@@ -275,6 +277,31 @@ public class ServiceRequest : AuditableEntity
         {
             TransitionTo(ServiceRequestStatus.InProgress, userId, now);
         }
+    }
+
+    /// <summary>
+    /// Sets the visitor's appointment date. A manager may leave it empty on referral;
+    /// the team leader or the assigned expert fills it in here later.
+    /// </summary>
+    public void SetVisitDate(DateTime visitDate, Guid performedBy, DateTime now)
+    {
+        if (Status is ServiceRequestStatus.Closed or ServiceRequestStatus.Rejected or ServiceRequestStatus.Resolved)
+        {
+            throw new DomainException("درخواست بسته، ردشده یا رفع‌شده قابل تغییر تاریخ حضور نیست.");
+        }
+
+        VisitDate = visitDate.Date;
+
+        History.Add(new RequestHistory
+        {
+            ServiceRequestId = Id,
+            Action = HistoryAction.VisitDateChanged,
+            FromStatus = Status,
+            ToStatus = Status,
+            PerformedByUserId = performedBy,
+            Note = null,
+            CreatedAt = now
+        });
     }
 
     private void CompleteCurrentAssignment(DateTime now)

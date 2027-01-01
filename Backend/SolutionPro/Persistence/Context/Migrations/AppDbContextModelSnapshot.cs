@@ -455,6 +455,9 @@ namespace Persistence.Context.Migrations
                     b.Property<bool>("IsCurrent")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("IsMandatoryAcceptance")
+                        .HasColumnType("bit");
+
                     b.Property<string>("Note")
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");

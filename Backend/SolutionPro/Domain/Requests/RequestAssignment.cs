@@ -25,6 +25,9 @@ public class RequestAssignment : BaseEntity
     public DateTime? AcceptedAt { get; set; }
     public DateTime? CompletedAt { get; set; }
     public bool IsCurrent { get; set; } = true;
+
+    /// <summary>When true the assignee must accept the referral and cannot return or reject it.</summary>
+    public bool IsMandatoryAcceptance { get; set; }
 }
 
 public class RequestComment : BaseEntity

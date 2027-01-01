@@ -14,6 +14,7 @@ import {
   useGetWorkLogsQuery,
   useRejectWorkLogMutation,
   useReturnRequestToHigherMutation,
+  useSetRequestVisitDateMutation,
 } from '../../app/api'
 import { selectHasRole } from '../auth/authSlice'
 import { Badge, Card, ErrorAlert, Field, Modal, Spinner } from '../../components/ui'
@@ -97,6 +98,7 @@ export default function RequestDetailPage() {
   const [assignOpen, setAssignOpen] = useState(false)
   const [statusAction, setStatusAction] = useState(null)
   const [returnOpen, setReturnOpen] = useState(false)
+  const [visitDateOpen, setVisitDateOpen] = useState(false)
   const [logOpen, setLogOpen] = useState(false)
   const [reviewLog, setReviewLog] = useState(null)
   const [comment, setComment] = useState('')
@@ -281,18 +283,29 @@ export default function RequestDetailPage() {
                 <span>تاریخ حضور درخواست‌دهنده</span>
               </span>
               <span className="detail-value">
-                {data.visitDate ? (
-                  <>
-                    {formatDate(data.visitDate)}
-                    {data.visitDate < new Date().toISOString().slice(0, 10) ? (
-                      <span className="chip chip-danger" style={{ marginLeft: 6, fontSize: '0.75em' }}>
-                        گذشته
-                      </span>
-                    ) : null}
-                  </>
-                ) : (
-                  <span className="chip chip-warning">در انتظار ثبت تاریخ حضور</span>
-                )}
+                <span className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                  {data.visitDate ? (
+                    <>
+                      {formatDate(data.visitDate)}
+                      {data.visitDate < new Date().toISOString().slice(0, 10) ? (
+                        <span className="chip chip-danger" style={{ marginLeft: 6, fontSize: '0.75em' }}>
+                          گذشته
+                        </span>
+                      ) : null}
+                    </>
+                  ) : (
+                    <span className="chip chip-warning">در انتظار ثبت تاریخ حضور</span>
+                  )}
+                  {data.canSetVisitDate ? (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => setVisitDateOpen(true)}
+                    >
+                      {data.visitDate ? 'ویرایش تاریخ' : 'ثبت تاریخ'}
+                    </button>
+                  ) : null}
+                </span>
               </span>
             </div>
 
@@ -424,6 +437,11 @@ export default function RequestDetailPage() {
                         {assignment.acceptedAt ? (
                           <span className="badge badge-success" style={{ marginInlineStart: 8 }}>
                             پذیرفته‌شده
+                          </span>
+                        ) : null}
+                        {assignment.isMandatoryAcceptance ? (
+                          <span className="badge badge-danger" style={{ marginInlineStart: 8 }}>
+                            پذیرش اجباری
                           </span>
                         ) : null}
                       </div>
@@ -702,8 +720,12 @@ export default function RequestDetailPage() {
           id={id}
           restrictedTeamId={!isReviewer ? data.currentAssignedTeamId : null}
           currentTeamId={data.currentAssignedTeamId}
+          visitDate={data.visitDate}
           onClose={() => setAssignOpen(false)}
         />
+      ) : null}
+      {visitDateOpen ? (
+        <VisitDateModal id={id} visitDate={data.visitDate} onClose={() => setVisitDateOpen(false)} />
       ) : null}
       {statusAction ? <StatusModal id={id} action={statusAction} onClose={() => setStatusAction(null)} /> : null}
       {returnOpen ? <ReturnToHigherModal id={id} onClose={() => setReturnOpen(false)} /> : null}
@@ -713,14 +735,66 @@ export default function RequestDetailPage() {
   )
 }
 
-function AssignModal({ id, restrictedTeamId, currentTeamId, onClose }) {
+function VisitDateModal({ id, visitDate, onClose }) {
+  const [value, setValue] = useState(visitDate ? String(visitDate).slice(0, 10) : '')
+  const [message, setMessage] = useState('')
+  const [setVisitDate, { isLoading }] = useSetRequestVisitDateMutation()
+
+  const submit = async (event) => {
+    event.preventDefault()
+    setMessage('')
+    if (!value) {
+      setMessage('تاریخ حضور درخواست‌دهنده را انتخاب کنید.')
+      return
+    }
+    try {
+      await setVisitDate({ id, visitDate: value }).unwrap()
+      onClose()
+    } catch (err) {
+      setMessage(err?.data?.detail ?? 'ثبت تاریخ حضور انجام نشد.')
+    }
+  }
+
+  return (
+    <Modal
+      title="تاریخ حضور درخواست‌دهنده"
+      subtitle="تاریخ مراجعه درخواست‌دهنده به واحد IT برای اخذ خدمت."
+      onClose={onClose}
+    >
+      {message ? (
+        <div className="alert alert-error" role="alert" style={{ marginBottom: 14 }}>
+          <span>{message}</span>
+        </div>
+      ) : null}
+      <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <Field label="تاریخ حضور درخواست‌دهنده" hint="این تاریخ را می‌توانید بعداً هم ویرایش کنید.">
+          <PersianDatePicker value={value} onChange={setValue} required />
+        </Field>
+        <div className="modal-actions" style={{ marginTop: 4 }}>
+          <button type="button" className="btn btn-ghost" onClick={onClose}>
+            انصراف
+          </button>
+          <button type="submit" className="btn" disabled={isLoading || !value}>
+            <SvgIcon path={ICONS.check} />
+            {isLoading ? 'در حال ثبت…' : 'ثبت تاریخ'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
+function AssignModal({ id, restrictedTeamId, currentTeamId, visitDate: initialVisitDate, onClose }) {
   const isRestricted = Boolean(restrictedTeamId)
   const [teamId, setTeamId] = useState(restrictedTeamId ?? '')
   const [userId, setUserId] = useState('')
   const [dueAt, setDueAt] = useState('')
-  const [visitDate, setVisitDate] = useState('')
+  const [visitDate, setVisitDate] = useState(
+    initialVisitDate ? String(initialVisitDate).slice(0, 10) : '',
+  )
   const [estimatedHours, setEstimatedHours] = useState('')
   const [note, setNote] = useState('')
+  const [mandatoryAcceptance, setMandatoryAcceptance] = useState(false)
   const [message, setMessage] = useState('')
   const [fieldErrors, setFieldErrors] = useState({})
   const [assignRequest, { isLoading }] = useAssignRequestMutation()
@@ -777,6 +851,7 @@ function AssignModal({ id, restrictedTeamId, currentTeamId, onClose }) {
         visitDate: visitDate || null,
         estimatedHours: Number(estimatedHours),
         note: note || null,
+        isMandatoryAcceptance: mandatoryAcceptance,
       }).unwrap()
       onClose()
     } catch (err) {
@@ -893,6 +968,17 @@ function AssignModal({ id, restrictedTeamId, currentTeamId, onClose }) {
               ) : null}
             </Field>
           </div>
+          <label className="switch" style={{ marginTop: 12 }}>
+            <input
+              type="checkbox"
+              checked={mandatoryAcceptance}
+              onChange={(event) => setMandatoryAcceptance(event.target.checked)}
+            />
+            <span className="switch-track" aria-hidden="true" />
+            <span>
+              پذیرش اجباری — مسئول ارجاع نمی‌تواند ارجاع را عودت یا رد کند
+            </span>
+          </label>
         </div>
 
         {/* Section: زمان‌بندی */}
@@ -924,7 +1010,7 @@ function AssignModal({ id, restrictedTeamId, currentTeamId, onClose }) {
                   <span>تاریخ حضور درخواست‌دهنده</span>
                 </>
               }
-              hint="تاریخ مراجعه درخواست‌دهنده بهền IT برای اخذ خدمت (اختیاری)."
+              hint="اختیاری؛ اگر خالی بماند سرگروه یا کارشناس مسئول می‌تواند آن را ثبت کند."
             >
               <PersianDatePicker value={visitDate} onChange={setVisitDate} />
             </Field>

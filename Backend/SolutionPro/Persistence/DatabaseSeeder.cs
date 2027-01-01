@@ -506,7 +506,7 @@ public static class DatabaseSeeder
         await db.SaveChangesAsync(cancellationToken);
 
         request.TransitionTo(ServiceRequestStatus.UnderReview, users["it.manager"].Id, now, "بررسی درخواست");
-        request.Assign(users["it.manager"].Id, null, teams["T-HW"].Id, now.AddDays(2), 4m, "ارجاع به گروه سخت‌افزار", now);
+        request.Assign(users["it.manager"].Id, null, teams["T-HW"].Id, now.AddDays(2), 4m, "ارجاع به گروه سخت‌افزار", false, now);
         request.TransitionTo(ServiceRequestStatus.Approved, users["it.manager"].Id, now, "تأیید درخواست");
         request.TransitionTo(ServiceRequestStatus.Assigned, users["it.manager"].Id, now);
 

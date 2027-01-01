@@ -199,6 +199,15 @@ public class WorkLogService : IWorkLogService
                 "وظیفه در انتظار بررسی سرپرست یا مدیر است؛ تا بازگشت به جریان کار ثبت کارکرد ممکن نیست.");
         }
 
+        // A report made against the task itself still belongs to its request; load the request so
+        // both entry points keep it in step.
+        if (serviceRequest is null && task.RelatedRequestId.HasValue)
+        {
+            serviceRequest = await _db.ServiceRequests
+                .Include(r => r.Assignments)
+                .FirstOrDefaultAsync(r => r.Id == task.RelatedRequestId.Value, cancellationToken);
+        }
+
         if (task.Status is WorkTaskStatus.Cancelled or WorkTaskStatus.Verified or WorkTaskStatus.Completed)
         {
             throw new DomainException("برای وظیفه لغوشده، تکمیل‌شده یا تأییدشده نمی‌توان کارکرد ثبت کرد.");
@@ -216,17 +225,15 @@ public class WorkLogService : IWorkLogService
 
         _db.WorkLogs.Add(log);
 
-        // The first real work report starts the task and the request, keeping status in step with reality.
+        // The first real work report starts the task and moves the linked request forward.
         task.StartByRequest();
 
-        if (serviceRequest is not null)
+        if (serviceRequest is not null &&
+            serviceRequest.Status is not (ServiceRequestStatus.Closed or ServiceRequestStatus.Rejected))
         {
             var fromStatus = serviceRequest.Status;
 
-            if (serviceRequest.Status is ServiceRequestStatus.Assigned or ServiceRequestStatus.Reopened)
-            {
-                serviceRequest.TransitionTo(ServiceRequestStatus.InProgress, CurrentUserId, now);
-            }
+            await AcceptAndStartRequestAsync(serviceRequest, now, cancellationToken);
 
             _db.RequestHistories.Add(new RequestHistory
             {
@@ -452,6 +459,38 @@ public class WorkLogService : IWorkLogService
         }
 
         throw new ForbiddenAccessException("ثبت عملکرد برای این درخواست تنها برای مسئولان آن مجاز است.");
+    }
+
+    /// <summary>
+    /// A work report proves the assignee started the work: the referral is accepted for its owner and
+    /// the request moves to InProgress, keeping the request in step with the reported work.
+    /// </summary>
+    private async Task AcceptAndStartRequestAsync(
+        ServiceRequest request,
+        DateTime now,
+        CancellationToken cancellationToken)
+    {
+        var current = request.Assignments.FirstOrDefault(a => a.IsCurrent);
+        var isTeamMember = current is not null &&
+                           !current.AssignedToUserId.HasValue &&
+                           current.AssignedToTeamId.HasValue &&
+                           await _db.TeamMembers.AnyAsync(
+                               m => m.TeamId == current.AssignedToTeamId.Value &&
+                                    m.UserId == CurrentUserId &&
+                                    m.IsActive,
+                               cancellationToken);
+        var isOwner = current is not null &&
+                      (current.AssignedToUserId == CurrentUserId || isTeamMember);
+
+        if (isOwner && !current!.AcceptedAt.HasValue)
+        {
+            request.AcceptAssignment(CurrentUserId, isTeamMember, now);
+        }
+
+        if (request.Status is ServiceRequestStatus.Assigned or ServiceRequestStatus.Reopened)
+        {
+            request.TransitionTo(ServiceRequestStatus.InProgress, CurrentUserId, now);
+        }
     }
 
     private static string ComposeWorkLogNote(decimal hours, string description)

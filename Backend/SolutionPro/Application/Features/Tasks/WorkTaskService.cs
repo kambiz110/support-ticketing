@@ -37,6 +37,9 @@ public class WorkTaskService : IWorkTaskService
         _currentUser.IsInRole(AppRoles.SystemAdministrator) || _currentUser.IsInRole(AppRoles.ITManager) ||
         _currentUser.IsInRole(AppRoles.ITSupervisor);
 
+    private bool IsRequestReviewer =>
+        _currentUser.IsInRole(AppRoles.SystemAdministrator) || _currentUser.IsInRole(AppRoles.ITManager);
+
     public async Task<PagedResult<WorkTaskListItemDto>> GetListAsync(
         WorkTaskQuery query,
         CancellationToken cancellationToken)
@@ -610,6 +613,20 @@ public class WorkTaskService : IWorkTaskService
             ?? throw new NotFoundException("وظیفه", id);
 
         await EnsureCanViewAsync(task, cancellationToken);
+
+        // A request referral marked with mandatory acceptance cannot be sent back from its task either.
+        if (task.RelatedRequestId.HasValue && !IsRequestReviewer)
+        {
+            var mandatoryAcceptance = await _db.RequestAssignments.AnyAsync(
+                a => a.ServiceRequestId == task.RelatedRequestId.Value &&
+                     a.IsCurrent &&
+                     a.IsMandatoryAcceptance,
+                cancellationToken);
+            if (mandatoryAcceptance)
+            {
+                throw new ForbiddenAccessException("این ارجاع با پذیرش اجباری ثبت شده است؛ عودت آن برای شما مجاز نیست.");
+            }
+        }
 
         // Any active assignee may send the shared task back; a manager or supervisor may do it too.
         var isActiveAssignee = task.Assignments.Any(a => a.IsActive && a.UserId == CurrentUserId);

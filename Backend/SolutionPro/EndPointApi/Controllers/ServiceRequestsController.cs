@@ -42,6 +42,14 @@ public class ServiceRequestsController : ControllerBase
         CancellationToken cancellationToken) =>
         Ok(await _requests.AssignAsync(id, request, cancellationToken));
 
+    [HttpPost("{id:guid}/visit-date")]
+    [Authorize(Roles = AppRoles.StaffRoles)]
+    public async Task<ActionResult<ServiceRequestDetailDto>> SetVisitDate(
+        Guid id,
+        SetServiceRequestVisitDateRequest request,
+        CancellationToken cancellationToken) =>
+        Ok(await _requests.SetVisitDateAsync(id, request, cancellationToken));
+
     [HttpPost("{id:guid}/accept")]
     [Authorize(Roles = AppRoles.StaffRoles)]
     public async Task<ActionResult<ServiceRequestDetailDto>> Accept(Guid id, CancellationToken cancellationToken) =>

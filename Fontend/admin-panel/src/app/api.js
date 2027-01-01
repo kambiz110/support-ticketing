@@ -137,6 +137,10 @@ export const api = createApi({
       }),
       invalidatesTags: ['Request', 'Task', 'Summary'],
     }),
+    setRequestVisitDate: builder.mutation({
+      query: ({ id, ...body }) => ({ url: `/service-requests/${id}/visit-date`, method: 'POST', body }),
+      invalidatesTags: ['Request', 'Summary'],
+    }),
     acceptRequest: builder.mutation({
       query: (id) => ({ url: `/service-requests/${id}/accept`, method: 'POST' }),
       invalidatesTags: ['Request', 'Task', 'Summary'],
@@ -415,6 +419,7 @@ export const {
   useAssignRequestMutation,
   useChangeRequestStatusMutation,
   useReturnRequestToHigherMutation,
+  useSetRequestVisitDateMutation,
   useAcceptRequestMutation,
   useAddRequestCommentMutation,
   useGetTasksQuery,

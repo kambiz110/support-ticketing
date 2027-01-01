@@ -38,6 +38,7 @@ public sealed record RequestAssignmentDto
     public DateTime? AcceptedAt { get; init; }
     public DateTime? CompletedAt { get; init; }
     public bool IsCurrent { get; init; }
+    public bool IsMandatoryAcceptance { get; init; }
 }
 
 public sealed record RequestCommentDto
@@ -79,6 +80,7 @@ public sealed record ServiceRequestDetailDto : ServiceRequestListItemDto
     public bool CanApproveWork { get; init; }
     public bool CanChangeStatus { get; init; }
     public bool CanReturnToHigher { get; init; }
+    public bool CanSetVisitDate { get; init; }
     public IReadOnlyList<ServiceRequestStatus> AllowedTargetStatuses { get; init; } =
         Array.Empty<ServiceRequestStatus>();
     public IReadOnlyList<RequestAssignmentDto> Assignments { get; init; } = Array.Empty<RequestAssignmentDto>();
@@ -105,6 +107,12 @@ public sealed record AssignServiceRequestRequest
     public DateTime? DueAt { get; init; }
     public decimal EstimatedHours { get; init; }
     public string? Note { get; init; }
+    public DateTime? VisitDate { get; init; }
+    public bool IsMandatoryAcceptance { get; init; }
+}
+
+public sealed record SetServiceRequestVisitDateRequest
+{
     public DateTime? VisitDate { get; init; }
 }
 
@@ -150,4 +158,9 @@ public interface IServiceRequestService
     Task<ServiceRequestDetailDto> AcceptAsync(Guid id, CancellationToken cancellationToken);
 
     Task<ServiceRequestDetailDto> ReturnToHigherLevelAsync(Guid id, string reason, CancellationToken cancellationToken);
+
+    Task<ServiceRequestDetailDto> SetVisitDateAsync(
+        Guid id,
+        SetServiceRequestVisitDateRequest request,
+        CancellationToken cancellationToken);
 }
